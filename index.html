@@ -628,7 +628,7 @@ function knock() {
   interviewerClip = "interviewer-greeting.mp4";
   ambientClip = "";
   screen("entry", "入室・挨拶", "面接官の返事を待ちます。");
-  speak("どうぞ、お入りください。", () => {
+  speak("どうぞ、おはいりください。", () => {
     $("instruction").textContent = "「失礼します」と声に出して入室し、椅子の横で「よろしくお願いします」と挨拶しましょう。";
     status("挨拶を終えたらボタンを押してください。");
     actions(button("入室して挨拶した", inviteToSit));
