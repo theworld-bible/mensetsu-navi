@@ -411,14 +411,15 @@ function speak(text, after, retry) {
     .map(part => part.trim())
     .filter(Boolean);
 
-  // 端末にある日本語の声から、品質の高いものを優先して選ぶ
+  // 端末にある日本語の声から、男性の声（Otoya）を優先し、その中で品質の高いものを選ぶ
   const voices = synth.getVoices().filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang));
   const voiceScore = voice => {
     const id = `${voice.name} ${voice.voiceURI}`.toLowerCase();
     let score = 0;
+    if (id.includes("otoya")) score += 100;
     if (id.includes("premium")) score += 40;
     if (id.includes("enhanced")) score += 30;
-    if (id.includes("kyoko")) score += 20;
+    if (id.includes("kyoko")) score += 10;
     if (voice.localService) score += 5;
     return score;
   };
