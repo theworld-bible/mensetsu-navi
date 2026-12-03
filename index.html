@@ -549,17 +549,9 @@ function startRecognition(kind) {
       try { recognition.abort(); } catch {}
     }
 
-    if (errorName) {
-      failed(errorName, errorName === "SpeechRecognitionTimeout" ? "音声認識から応答がありませんでした" : "");
-      return;
-    }
-
-    const text = run.finalText.trim();
-    if (!text) {
-      failed("no-speech", "確定した文字がありません。もう一度、マイクに向かって話してください");
-      return;
-    }
-
+    const text = (run.finalText || run.interimText || "").trim();
+    if (text) {
+      // 認識できた文字がある場合は、途中で記録されたエラーより成功を優先する
     transcript(text);
     if (kind === "test") {
       status("認識テストに成功しました。");
@@ -571,9 +563,18 @@ function startRecognition(kind) {
       button("回答を確定して次へ", () => advance(text)),
       button("答え直す", retry, true)
     );
+        return;
+    }
+
+    if (errorName) {
+      failed(errorName, errorName === "SpeechRecognitionTimeout" ? "音声認識から応答がありませんでした" : "");
+      return;
+    }
+
+    failed("no-speech", "確定した文字がありません。もう一度、マイクに向かって話してください");
   }
 
-  recognition.onstart = () => {
+recognition.onstart = () => {
     if (recognitionRun !== run) return;
     $("portrait").classList.add("listening");
     stop.disabled = false;
