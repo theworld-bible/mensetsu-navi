@@ -602,6 +602,16 @@ function startRecognition(kind, isRetry = false) {
     showError(name, detail);
     if (kind === "test") {
       testActions();
+    } else if (kind === "entry") {
+      actions(
+        button("マイクを開始", retry),
+        button("ボタンで進む（着席の案内へ）", inviteToSit, true)
+      );
+    } else if (kind === "sit") {
+      actions(
+        button("マイクを開始", retry),
+        button("ボタンで進む（質問へ）", nextQuestion, true)
+      );
     } else {
       actions(
         button("マイクを開始", retry),
@@ -668,6 +678,13 @@ function startRecognition(kind, isRetry = false) {
       testActions(true);
       return;
     }
+    if (kind === "entry" || kind === "sit") {
+      // 入室・着席の挨拶は、声を聞き取れたらそのまま次へ進む（ボタンで止めない）
+      conversationLog.push({ role: "student", text });
+      status("挨拶を確認しました。");
+      if (kind === "entry") inviteToSit(); else nextQuestion();
+      return;
+    }
     status("回答を確認し、次へ進んでください。");
     actions(
       button("回答を確定して次へ", () => advance(text)),
@@ -731,14 +748,47 @@ recognition.onstart = () => {
   }, 350);
 }
 
+let knockAudio = null;
+function knockSound() {
+  try {
+    knockAudio = knockAudio || new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = knockAudio;
+    if (ctx.resume) ctx.resume();
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(180, t);
+    osc.frequency.exponentialRampToValueAtTime(70, t + 0.09);
+    gain.gain.setValueAtTime(0.5, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.13);
+  } catch (error) { /* 音が出なくても進める */ }
+}
+
 function showDoor() {
   answers = [];
   conversationLog = [];
   current = null;
   nextBase = 0;
   followupCount = 0;
-  screen("door", "面接室の前", "ドアを3回ノックするつもりで、ボタンを押してください。");
-  actions(button("ドアをノックする", knock));
+  screen("door", "面接室の前", "ドアを3回ノックしてください。ボタンを3回押すと、面接官が返事をします。");
+  let count = 0;
+  const draw = () => {
+    actions(button(count === 0 ? "ドアをノックする" : `ノック ${count}回（あと${3 - count}回）`, () => {
+      count += 1;
+      knockSound();
+      if (count >= 3) {
+        knock();
+      } else {
+        draw();
+      }
+    }));
+  };
+  draw();
 }
 
 function knock() {
@@ -746,9 +796,9 @@ function knock() {
   ambientClip = "";
   screen("entry", "入室・挨拶", "面接官の返事を待ちます。");
   speak("どうぞ、おはいりください。", () => {
-    $("instruction").textContent = "「失礼します」と声に出して入室し、椅子の横で「よろしくお願いします」と挨拶しましょう。";
-    status("挨拶を終えたらボタンを押してください。");
-    actions(button("入室して挨拶した", inviteToSit));
+    conversationLog.push({ role: "interviewer", text: "どうぞ、おはいりください。" });
+    $("instruction").textContent = "「失礼します」と声に出して入室し、椅子の横で「よろしくお願いします」と挨拶してください。マイクが聞き取ると次へ進みます。";
+    startRecognition("entry");
   }, knock);
 }
 
@@ -756,8 +806,9 @@ function inviteToSit() {
   interviewerClip = "interviewer-greeting.mp4";
   screen("sit", "着席", "着席の案内を待ちます。");
   speak("よろしくお願いします。どうぞ、お掛けください。", () => {
-    $("instruction").textContent = "「失礼します」と声に出してから着席しましょう。";
-    actions(button("着席した・質問を聞く", nextQuestion));
+    conversationLog.push({ role: "interviewer", text: "よろしくお願いします。どうぞ、お掛けください。" });
+    $("instruction").textContent = "「失礼します」と声に出してから着席してください。マイクが聞き取ると質問が始まります。";
+    startRecognition("sit");
   }, inviteToSit);
 }
 
