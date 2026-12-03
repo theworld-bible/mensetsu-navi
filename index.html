@@ -228,6 +228,9 @@ let view = "";
 let current = null;
 let nextBase = 0;
 let followupCount = 0;
+const RELAY_URL = "https://mensetsu-relay.japan-konno.workers.dev";
+let conversationLog = [];
+let relayNext = false;
 let answers = [];
 
 function element(tag, content, className) {
@@ -618,6 +621,7 @@ recognition.onstart = () => {
 
 function showDoor() {
   answers = [];
+  conversationLog = [];
   current = null;
   nextBase = 0;
   followupCount = 0;
@@ -652,10 +656,16 @@ function nextQuestion() {
   }
   const index = nextBase++;
   current = { base: index, followup: false, text: questions[index][0] };
-  playQuestion();
+  if (relayNext) {
+    relayNext = false;
+    askCurrent();
+  } else {
+    playQuestion();
+  }
 }
 
 function playQuestion() {
+  conversationLog.push({ role: "interviewer", text: current.text });
   interviewerClip = answers.length % 2 ? "interviewer-serious.mp4" : "interviewer-talking.mp4";
   const prefix = current.followup ? "深掘り" : "定番";
   screen("question", current.text, "読み上げが終わるとマイクが始まります。", `${answers.length + 1}問目・${prefix}`);
@@ -697,14 +707,51 @@ function followupFor(base, text) {
     : "今のお話から得た気づきを、今後どのように生かしたいですか。";
 }
 
+async function relayPhrasing(planned) {
+  if (!RELAY_URL) return null;
+  try {
+    status("面接官が考えています…");
+  } catch {}
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const response = await fetch(RELAY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        history: conversationLog,
+        mode: planned.followup ? "followup" : "next",
+        nextQuestion: planned.followup ? "" : planned.text
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!response.ok) return null;
+    const data = await response.json();
+    const text = (data.text || "").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+async function askCurrent() {
+  const planned = current;
+  const phrased = await relayPhrasing(planned);
+  if (phrased) current = { ...planned, text: phrased };
+  playQuestion();
+}
+
 function advance(text) {
   answers.push({ ...current, answer: text });
+  conversationLog.push({ role: "student", text });
   if (!current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
     followupCount++;
     current = { base: current.base, followup: true, text: followupFor(current.base, text) };
-    playQuestion();
+    askCurrent();
     return;
   }
+  relayNext = true;
   nextQuestion();
 }
 
