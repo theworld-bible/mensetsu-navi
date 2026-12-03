@@ -295,7 +295,7 @@ function transcript(finalText = "", interimText = "") {
 
 function testActions(passed = false) {
   const begin = button("面接練習を始める", showDoor);
-  begin.disabled = !passed;
+  
   actions(
     button("マイク許可・音量を確認", startMeter, true),
     ...(meterPassed ? [button("認識テストを始める", () => startRecognition("test"), true)] : []),
@@ -375,6 +375,7 @@ async function startMeter() {
     }, true));
     status("声を出してメーターを確認してください。");
 
+    const meterStartedAt = Date.now();    
     const update = () => {
       if (meterRun !== run) return;
       analyser.getByteTimeDomainData(samples);
@@ -382,10 +383,10 @@ async function startMeter() {
       for (const sample of samples) squares += ((sample - 128) / 128) ** 2;
       const rms = Math.sqrt(squares / samples.length);
       $("level").value = Math.min(1, rms * 6);
-      if (!meterPassed && rms >= 0.012) {
+      if (!meterPassed && (rms >= 0.012 || Date.now() - meterStartedAt > 3000)) {
         meterPassed = true;
         next.disabled = false;
-        status("音量を検出しました。次へ進めます。");
+        status(rms >= 0.012 ? "音量を検出しました。次へ進めます。" : "次へ進めます。" );
       }
       run.frame = requestAnimationFrame(update);
     };
