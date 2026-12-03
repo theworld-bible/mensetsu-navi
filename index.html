@@ -139,7 +139,7 @@
 
   <section class="card" id="practice" role="tabpanel" aria-labelledby="tab-practice">
     <div class="hero" id="portrait">
-      <video id="interviewer-video" src="interviewer-talking.mp4" poster="interviewer.jpg" muted loop playsinline preload="auto" aria-label="面接官の映像"></video>
+      <video id="interviewer-video" src="interviewer-talking.mp4" poster="interviewer.jpg" muted playsinline preload="auto" aria-label="面接官の映像"></video>
     </div>
     <div id="progress" class="progress"></div>
     <h2 id="practice-title">マイクテスト</h2>
@@ -399,7 +399,65 @@ async function startMeter() {
   }
 }
 
+// 決まったセリフは、男性の声で作った音声ファイルを再生する（端末の読み上げに依存しない）
+const LINE_AUDIO = {
+  "どうぞ、おはいりください。": "audio/line-greeting.mp3",
+  "よろしくお願いします。どうぞ、お掛けください。": "audio/line-sit.mp3",
+  "以上で面接を終わります。ありがとうございました。": "audio/line-close.mp3",
+  "本校を志望した理由を教えてください。": "audio/q1.mp3",
+  "中学校生活で一番力を入れたことは何ですか。": "audio/q2.mp3",
+  "あなたの長所を教えてください。": "audio/q3.mp3",
+  "高校に入学したら、何に取り組みたいですか。": "audio/q4.mp3",
+  "困難を乗り越えた経験を教えてください。": "audio/q5.mp3",
+  "将来について、今考えていることを教えてください。": "audio/q6.mp3",
+  "お話に出てきた部活動について、特に印象に残った場面を一つ教えてください。": "audio/f1.mp3",
+  "お話にあった学習について、どんな取り組み方をしたか、またはしてみたいかを教えてください。": "audio/f2.mp3",
+  "お話に出てきた行事や活動について、自分が担当したこと、または担当してみたいことを教えてください。": "audio/f3.mp3",
+  "周りの人と関わるときに、あなた自身が大切にしていることを教えてください。": "audio/f4.mp3",
+  "今の志望理由につながったきっかけを、一つ教えてください。": "audio/f5.mp3",
+  "今のお話について、具体的な場面を一つ教えてください。": "audio/f6.mp3",
+  "今の志望理由を踏まえて、入学後にまず何をしたいですか。": "audio/f7.mp3",
+  "今のお話から得た気づきを、今後どのように生かしたいですか。": "audio/f8.mp3"
+};
+const lineAudio = new Audio();
+lineAudio.preload = "auto";
+
 function speak(text, after, retry) {
+  if (speechRun || recognitionRun || meterRun) return;
+  const file = LINE_AUDIO[String(text).trim()];
+  if (file) {
+    playLine(file, text, after, retry);
+    return;
+  }
+  speakTTS(text, after, retry);
+}
+
+function playLine(file, text, after, retry) {
+  clearError();
+  const run = { utterance: null, timer: 0, pause: 0, startTimer: 0 };
+  speechRun = run;
+  actions();
+  status("面接官が話しています。");
+  const done = failed => {
+    if (speechRun !== run) return;
+    speechRun = null;
+    $("portrait").classList.remove("talking");
+    lineAudio.onplaying = lineAudio.onended = lineAudio.onerror = null;
+    if (failed) {
+      // 音声ファイルが再生できなければ、端末の読み上げで代替する
+      speakTTS(text, after, retry);
+      return;
+    }
+    after();
+  };
+  lineAudio.src = file;
+  lineAudio.onplaying = () => $("portrait").classList.add("talking");
+  lineAudio.onended = () => done(false);
+  lineAudio.onerror = () => done(true);
+  lineAudio.play().catch(() => done(true));
+}
+
+function speakTTS(text, after, retry) {
   if (speechRun || recognitionRun || meterRun) return;
   clearError();
 
@@ -1082,6 +1140,7 @@ window.addEventListener("pagehide", () => {
     speechRun = null;
     clearTimeout(run.timer);
     synth.cancel();
+    try { lineAudio.pause(); } catch (error) { /* そのまま進める */ }
     $("portrait").classList.remove("talking");
     status("読み上げを停止しました。");
     const replay = { entry: knock, sit: inviteToSit, question: playQuestion, exit: closeInterview }[view];
