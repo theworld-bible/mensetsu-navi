@@ -72,26 +72,14 @@
   }
 
   .hero {
-    display: grid;
-    place-items: center;
-    height: 175px;
     margin-bottom: 16px;
     border-radius: 14px;
-    background: radial-gradient(ellipse at 50% 25%, #f3f8ea, #dcebdd);
     overflow: hidden;
+    background: #20362a;
+    line-height: 0;
   }
 
-  .hero svg { width: 190px; max-width: 100%; height: 175px; }
-  .head, .eyes, .mouth { transform-box: fill-box; transform-origin: center; }
-  .eyes { animation: blink 5.3s infinite; }
-  .talking .mouth { animation: mouth .26s infinite alternate; }
-  .listening .head { animation: nod 3.1s infinite; }
-  @keyframes blink { 0%, 92%, 97%, 100% { transform: scaleY(1); } 94%, 95% { transform: scaleY(.08); } }
-  @keyframes mouth { from { transform: scaleY(.45); } to { transform: scaleY(2.2); } }
-  @keyframes nod { 0%, 70%, 100% { transform: none; } 83% { transform: translateY(4px) rotate(3deg); } }
-  @media (prefers-reduced-motion: reduce) {
-    .eyes, .talking .mouth, .listening .head { animation: none; }
-  }
+  .hero video { width: 100%; height: auto; display: block; }
 
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .actions button, .check {
@@ -151,30 +139,7 @@
 
   <section class="card" id="practice" role="tabpanel" aria-labelledby="tab-practice">
     <div class="hero" id="portrait">
-      <svg viewBox="0 0 190 175" role="img" aria-label="面接官のイラスト">
-        <rect x="7" y="15" width="40" height="66" rx="4" fill="#c0d5c3"/>
-        <path d="M14 81V22h26v59M27 22v59M14 50h26" fill="none" stroke="#edf4e7" stroke-width="3"/>
-        <path d="M40 150q5-37 38-45h34q33 8 38 45v25H40z" fill="#2f5249"/>
-        <path d="M79 103h32l-16 46z" fill="#fffdfa"/>
-        <path d="m95 113 6 7-6 20-6-20z" fill="#a76a44"/>
-        <path d="M85 89h20v15q-10 10-20 0z" fill="#ca916e"/>
-        <g class="head">
-          <ellipse cx="64" cy="68" rx="7" ry="10" fill="#dca785"/>
-          <ellipse cx="126" cy="68" rx="7" ry="10" fill="#dca785"/>
-          <path d="M63 49q1-29 32-29t32 29v24q-3 25-32 29-29-4-32-29z" fill="#e8b795"/>
-          <path d="M62 64q-6-5-5-19 1-26 26-32 25-6 41 10 15 15 5 42l-5-13q-14-3-25-15-14 13-34 15z" fill="#302e2c"/>
-          <path d="M72 59q6-4 13-1m20 0q7-3 13 1" fill="none" stroke="#53423b" stroke-width="2" stroke-linecap="round"/>
-          <g class="eyes" fill="#302e2c">
-            <ellipse cx="79" cy="67" rx="2.4" ry="3"/>
-            <ellipse cx="111" cy="67" rx="2.4" ry="3"/>
-          </g>
-          <path d="M95 68l-3 9h5" fill="none" stroke="#b98264" stroke-width="1.7" stroke-linecap="round"/>
-          <ellipse class="mouth" cx="95" cy="85" rx="6" ry="2" fill="#844b45"/>
-        </g>
-        <path d="M11 157h168v18H11z" fill="#9d7657"/>
-        <path d="M4 152h182v7H4z" fill="#c49b76"/>
-        <path d="M110 150l10-10h30l-6 10z" fill="#fffdfa"/>
-      </svg>
+      <video id="interviewer-video" src="interviewer-talking.mp4" poster="interviewer.jpg" muted loop playsinline preload="auto" aria-label="面接官の映像"></video>
     </div>
     <div id="progress" class="progress"></div>
     <h2 id="practice-title">マイクテスト</h2>
@@ -660,6 +625,8 @@ function showDoor() {
 }
 
 function knock() {
+  interviewerClip = "interviewer-greeting.mp4";
+  ambientClip = "";
   screen("entry", "入室・挨拶", "面接官の返事を待ちます。");
   speak("どうぞ、お入りください。", () => {
     $("instruction").textContent = "「失礼します」と声に出して入室し、椅子の横で「よろしくお願いします」と挨拶しましょう。";
@@ -669,6 +636,7 @@ function knock() {
 }
 
 function inviteToSit() {
+  interviewerClip = "interviewer-greeting.mp4";
   screen("sit", "着席", "着席の案内を待ちます。");
   speak("よろしくお願いします。どうぞ、お掛けください。", () => {
     $("instruction").textContent = "「失礼します」と声に出してから着席しましょう。";
@@ -687,6 +655,7 @@ function nextQuestion() {
 }
 
 function playQuestion() {
+  interviewerClip = answers.length % 2 ? "interviewer-serious.mp4" : "interviewer-talking.mp4";
   const prefix = current.followup ? "深掘り" : "定番";
   screen("question", current.text, "読み上げが終わるとマイクが始まります。", `${answers.length + 1}問目・${prefix}`);
   speak(current.text, () => {
@@ -739,6 +708,7 @@ function advance(text) {
 }
 
 function closeInterview() {
+  interviewerClip = "interviewer-greeting.mp4";
   screen("exit", "終了の挨拶", "面接官の言葉を聞いてから、退出の挨拶をしましょう。");
   speak("以上で面接を終わります。ありがとうございました。", () => {
     $("instruction").textContent = "立って「ありがとうございました」と一礼し、ドアの前で「失礼します」と挨拶しましょう。";
@@ -919,6 +889,8 @@ function finishInterview() {
     storageMessage = `練習記録を保存できませんでした（${error.name}）。このページを開いている間は記録を表示できます。`;
   }
   screen("feedback", "面接の講評", `${answers.length}問の練習が終わりました。`);
+  ambientClip = "interviewer-writing.mp4";
+  syncInterviewerVideo();
   $("feedback").replaceChildren();
   renderFeedback(record, $("feedback"));
   $("feedback").hidden = false;
@@ -1037,6 +1009,26 @@ window.addEventListener("pagehide", () => {
     if (replay) actions(button("読み上げを再開", replay));
   }
 });
+
+// 面接官の映像を、読み上げ・聞き取りの状態に合わせて切り替える
+const interviewerVideo = $("interviewer-video");
+let interviewerClip = "interviewer-talking.mp4";
+let ambientClip = "";
+function syncInterviewerVideo() {
+  if (!interviewerVideo) return;
+  const portrait = $("portrait");
+  let clip = "";
+  if (portrait.classList.contains("talking")) clip = interviewerClip;
+  else if (portrait.classList.contains("listening")) clip = "interviewer-listening.mp4";
+  else if (ambientClip) clip = ambientClip;
+  if (!clip) {
+    interviewerVideo.pause();
+    return;
+  }
+  if (!interviewerVideo.src.endsWith(clip)) interviewerVideo.src = clip;
+  interviewerVideo.play().catch(() => {});
+}
+new MutationObserver(syncInterviewerVideo).observe($("portrait"), { attributes: true, attributeFilter: ["class"] });
 
 showTest();
 </script>
