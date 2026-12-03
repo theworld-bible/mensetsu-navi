@@ -429,7 +429,42 @@ function speak(text, after, retry) {
     playLine(file, text, after, retry);
     return;
   }
-  speakTTS(text, after, retry);
+  speakRelayTTS(text, after, retry);
+}
+
+// 定型でない文は、中継サーバー（Fish Audioの男性声）で音声化してから再生する。失敗したら端末の読み上げで代替する
+async function speakRelayTTS(text, after, retry) {
+  clearError();
+  const run = { utterance: null, timer: 0, pause: 0, startTimer: 0 };
+  speechRun = run;
+  actions();
+  status("音声を準備しています。");
+  let url = "";
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    const response = await fetch(RELAY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "tts", text: String(text).slice(0, 300) }),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    if (!response.ok) throw new Error("tts " + response.status);
+    const blob = await response.blob();
+    if (speechRun !== run) return;
+    url = URL.createObjectURL(blob);
+  } catch (error) {
+    if (speechRun !== run) return;
+    speechRun = null;
+    speakTTS(text, after, retry);
+    return;
+  }
+  speechRun = null;
+  playLine(url, text, () => {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    after();
+  }, retry);
 }
 
 function playLine(file, text, after, retry) {
