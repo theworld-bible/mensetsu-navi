@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6ee">
+<title>高校受験 面接ナビ</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #192d27;
+    --muted: #4e6359;
+    --green: #215840;
+    --mint: #e1eee1;
+    --paper: #fffdfa;
+    --line: #d4dfd3;
+    --red: #8d252c;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    line-height: 1.65;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f6ee; color: var(--ink); }
+  button { font: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, summary:focus-visible { outline: 3px solid #2779a4; outline-offset: 3px; }
+  [hidden] { display: none !important; }
+
+  .shell {
+    max-width: 680px;
+    margin: auto;
+    padding: max(22px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(32px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+
+  header { padding: 4px 2px 17px; }
+  h1, h2, h3, p { margin: 0 0 .65rem; }
+  h1 { font-size: clamp(24px, 7vw, 38px); letter-spacing: -.04em; }
+  h2 { font-size: 1.35rem; }
+  h3 { font-size: 1.06rem; }
+  small, .muted { color: var(--muted); }
+  .muted { font-size: .9rem; }
+  .tabbar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 14px;
+    padding: 4px;
+    border-radius: 15px;
+    background: #e5ebe0;
+  }
+
+  .tabbar button {
+    min-height: 46px;
+    border: 0;
+    border-radius: 11px;
+    padding: 4px;
+    color: var(--ink);
+    background: transparent;
+    font-size: clamp(12px, 3.5vw, 15px);
+    font-weight: 700;
+  }
+
+  .tabbar button[aria-selected="true"] { background: var(--paper); color: var(--green); }
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: clamp(14px, 4vw, 24px);
+    box-shadow: 0 8px 24px #213d2b0a;
+  }
+
+  .hero {
+    display: grid;
+    place-items: center;
+    height: 175px;
+    margin-bottom: 16px;
+    border-radius: 14px;
+    background: radial-gradient(ellipse at 50% 25%, #f3f8ea, #dcebdd);
+    overflow: hidden;
+  }
+
+  .hero svg { width: 190px; max-width: 100%; height: 175px; }
+  .head, .eyes, .mouth { transform-box: fill-box; transform-origin: center; }
+  .eyes { animation: blink 5.3s infinite; }
+  .talking .mouth { animation: mouth .26s infinite alternate; }
+  .listening .head { animation: nod 3.1s infinite; }
+  @keyframes blink { 0%, 92%, 97%, 100% { transform: scaleY(1); } 94%, 95% { transform: scaleY(.08); } }
+  @keyframes mouth { from { transform: scaleY(.45); } to { transform: scaleY(2.2); } }
+  @keyframes nod { 0%, 70%, 100% { transform: none; } 83% { transform: translateY(4px) rotate(3deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .eyes, .talking .mouth, .listening .head { animation: none; }
+  }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .actions button, .check {
+    min-height: 46px;
+    padding: 8px 15px;
+    border: 1px solid var(--green);
+    border-radius: 11px;
+    background: var(--green);
+    color: white;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .actions .secondary, .check { background: var(--paper); color: var(--green); }
+  .actions button:disabled { background: #e5eae2; color: #526358; border-color: #e5eae2; cursor: default; }
+  .status { min-height: 1.65em; margin-top: 12px; color: var(--green); font-weight: 700; }
+  .error { margin-top: 10px; padding: 10px; border-radius: 9px; background: #fff0ef; color: var(--red); }
+  .transcript {
+    min-height: 64px;
+    padding: 10px 12px;
+    margin-top: 8px;
+    background: #f0f5ee;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .progress { color: var(--green); font-size: .82rem; font-weight: 800; }
+  meter { display: block; width: 100%; height: 22px; margin: 4px 0 10px; }
+  details { border-top: 1px solid var(--line); padding: 9px 0; }
+  summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+  details p { margin-top: 7px; overflow-wrap: anywhere; }
+  .checks { display: grid; gap: 8px; margin-bottom: 18px; }
+  .check { text-align: left; }
+  .check[aria-pressed="true"] { background: var(--mint); }
+  .score { font-size: 2.8rem; font-weight: 800; line-height: 1.25; color: var(--green); }
+  .score small { font-size: 1rem; font-weight: 600; }
+  dl { margin: 10px 0 18px; }
+  dl div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  dd { margin: 0; white-space: nowrap; }
+  blockquote { margin: 8px 0; padding: 5px 10px; border-left: 3px solid #81a58c; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header><h1>高校受験 面接ナビ</h1></header>
+
+  <nav class="tabbar" role="tablist" aria-label="メニュー">
+    <button type="button" role="tab" id="tab-practice" aria-controls="practice" aria-selected="true">面接練習</button>
+    <button type="button" role="tab" id="tab-questions" aria-controls="questions" aria-selected="false" tabindex="-1">質問集</button>
+    <button type="button" role="tab" id="tab-manners" aria-controls="manners" aria-selected="false" tabindex="-1">マナー</button>
+    <button type="button" role="tab" id="tab-records" aria-controls="records" aria-selected="false" tabindex="-1">記録</button>
+  </nav>
+
+  <section class="card" id="practice" role="tabpanel" aria-labelledby="tab-practice">
+    <div class="hero" id="portrait">
+      <svg viewBox="0 0 190 175" role="img" aria-label="面接官のイラスト">
+        <rect x="7" y="15" width="40" height="66" rx="4" fill="#c0d5c3"/>
+        <path d="M14 81V22h26v59M27 22v59M14 50h26" fill="none" stroke="#edf4e7" stroke-width="3"/>
+        <path d="M40 150q5-37 38-45h34q33 8 38 45v25H40z" fill="#2f5249"/>
+        <path d="M79 103h32l-16 46z" fill="#fffdfa"/>
+        <path d="m95 113 6 7-6 20-6-20z" fill="#a76a44"/>
+        <path d="M85 89h20v15q-10 10-20 0z" fill="#ca916e"/>
+        <g class="head">
+          <ellipse cx="64" cy="68" rx="7" ry="10" fill="#dca785"/>
+          <ellipse cx="126" cy="68" rx="7" ry="10" fill="#dca785"/>
+          <path d="M63 49q1-29 32-29t32 29v24q-3 25-32 29-29-4-32-29z" fill="#e8b795"/>
+          <path d="M62 64q-6-5-5-19 1-26 26-32 25-6 41 10 15 15 5 42l-5-13q-14-3-25-15-14 13-34 15z" fill="#302e2c"/>
+          <path d="M72 59q6-4 13-1m20 0q7-3 13 1" fill="none" stroke="#53423b" stroke-width="2" stroke-linecap="round"/>
+          <g class="eyes" fill="#302e2c">
+            <ellipse cx="79" cy="67" rx="2.4" ry="3"/>
+            <ellipse cx="111" cy="67" rx="2.4" ry="3"/>
+          </g>
+          <path d="M95 68l-3 9h5" fill="none" stroke="#b98264" stroke-width="1.7" stroke-linecap="round"/>
+          <ellipse class="mouth" cx="95" cy="85" rx="6" ry="2" fill="#844b45"/>
+        </g>
+        <path d="M11 157h168v18H11z" fill="#9d7657"/>
+        <path d="M4 152h182v7H4z" fill="#c49b76"/>
+        <path d="M110 150l10-10h30l-6 10z" fill="#fffdfa"/>
+      </svg>
+    </div>
+    <div id="progress" class="progress"></div>
+    <h2 id="practice-title">マイクテスト</h2>
+    <p id="instruction"></p>
+
+    <div id="meter-area" hidden>
+      <label for="level">マイク音量</label>
+      <meter id="level" min="0" max="1" value="0"></meter>
+    </div>
+
+    <div id="transcript-area" hidden>
+      <span id="transcript-label" class="muted">音声認識結果</span>
+      <div id="transcript" class="transcript" aria-labelledby="transcript-label"></div>
+    </div>
+
+    <div id="actions" class="actions"></div>
+    <p id="status" class="status" role="status"></p>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div id="feedback" hidden></div>
+  </section>
+
+  <section class="card" id="questions" role="tabpanel" aria-labelledby="tab-questions" hidden>
+    <h2>定番質問12問</h2>
+    <div id="question-list"></div>
+  </section>
+
+  <section class="card" id="manners" role="tabpanel" aria-labelledby="tab-manners" hidden>
+    <h2>面接前のチェックリスト</h2>
+    <div id="manners-list"></div>
+  </section>
+
+  <section class="card" id="records" role="tabpanel" aria-labelledby="tab-records" hidden>
+    <h2>練習記録</h2>
+    <div id="record-list"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+
+const questions = [
+  ["本校を志望した理由を教えてください。", "志望理由を最初に伝え、学校で魅力を感じた点と自分の経験をつなげましょう。"],
+  ["中学校生活で一番力を入れたことは何ですか。", "活動名に続けて、自分の役割と取り組んだ工夫を伝えましょう。"],
+  ["あなたの長所を教えてください。", "長所を一つ挙げ、それが表れた場面を説明しましょう。"],
+  ["高校に入学したら、何に取り組みたいですか。", "取り組みたいことと、そのための最初の行動を伝えましょう。"],
+  ["困難を乗り越えた経験を教えてください。", "何に困ったか、自分はどう工夫したか、何を学んだかの順で話しましょう。"],
+  ["将来について、今考えていることを教えてください。", "決まっていることや興味のある分野から、高校で学びたいことにつなげましょう。"],
+  ["自己紹介をお願いします。", "学校名と氏名に、自分を伝える短い一文を添えましょう。"],
+  ["あなたの短所と、改善のために意識していることを教えてください。", "短所が表れる場面と、今実践している対策を一つ伝えましょう。"],
+  ["得意な教科は何ですか。", "教科名と、どんなところに面白さを感じるかを説明しましょう。"],
+  ["最近関心を持ったニュースは何ですか。", "ニュースの概要を短く述べ、自分が関心を持った理由を付け加えましょう。"],
+  ["友人と意見が違ったとき、どうしますか。", "相手の意見の聞き方と、折り合いをつける方法を考えましょう。"],
+  ["中学校で学んだことを高校でどう生かしたいですか。", "学びを一つ選び、高校で生かす場面を具体的に説明しましょう。"]
+];
+
+const manners = {
+  "入退室": [
+    "ドアをノックし、返事を待ってから「失礼します」と言って入る",
+    "椅子の横で挨拶し、着席を勧められてから座る",
+    "立ってお礼を伝え、出口で「失礼します」と一礼する"
+  ],
+  "服装": [
+    "学校の案内に沿った服装で、襟や裾を整える",
+    "靴の汚れや髪の乱れを確認する"
+  ],
+  "言葉遣い": [
+    "「です」「ます」を使い、聞き取れる速さで話す",
+    "質問が聞き取れなかったら「もう一度お願いできますか」と伝える",
+    "志望校を話し言葉で指すときは「御校（おんこう）」を使う"
+  ]
+};
+
+const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
+const AudioContext = window.AudioContext || window.webkitAudioContext;
+const synth = window.speechSynthesis;
+const storageKey = "koukou-mensetsu-navi-v1";
+let records = [];
+let storageMessage = "";
+let meterPassed = false;
+let meterRun = null;
+let recognitionRun = null;
+let speechRun = null;
+let view = "";
+let current = null;
+let nextBase = 0;
+let followupCount = 0;
+let answers = [];
+
+function element(tag, content, className) {
+  const node = document.createElement(tag);
+  if (content !== undefined) node.textContent = content;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(label, action, secondary = false) {
+  const node = element("button", label, secondary ? "secondary" : "");
+  node.type = "button";
+  node.addEventListener("click", action);
+  return node;
+}
+
+function actions(...buttons) {
+  $("actions").replaceChildren(...buttons);
+}
+
+function status(message = "") {
+  $("status").textContent = message;
+}
+
+function showError(name, detail = "") {
+  const permission = /^(NotAllowedError|not-allowed|service-not-allowed)$/i.test(name);
+  const help = permission
+    ? " Safariのアドレスバーのページメニューから「Webサイトの設定」を開き、マイクを「許可」または「確認」にしてください。項目が見つからない場合は、iPhoneの「設定」→「アプリ」→「Safari」→「マイク」と、Siriが有効かを確認してください。"
+    : "";
+  $("error").textContent = `エラー名：${name}${detail ? `。${detail}` : ""}${help}`;
+  $("error").hidden = false;
+}
+
+function clearError() {
+  $("error").hidden = true;
+  $("error").textContent = "";
+}
+
+function screen(name, title, instruction, progress = "") {
+  view = name;
+  $("practice-title").textContent = title;
+  $("instruction").textContent = instruction;
+  $("progress").textContent = progress;
+  $("meter-area").hidden = true;
+  $("transcript-area").hidden = true;
+  $("transcript").textContent = "";
+  $("feedback").hidden = true;
+  status();
+  clearError();
+  actions();
+}
+
+function transcript(finalText = "", interimText = "") {
+  $("transcript-area").hidden = false;
+  const pending = element("span", interimText, "muted");
+  $("transcript").replaceChildren(
+    document.createTextNode(finalText),
+    pending
+  );
+  if (!finalText && !interimText) $("transcript").textContent = "ここに認識結果が表示されます。";
+}
+
+function testActions(passed = false) {
+  const begin = button("面接練習を始める", showDoor);
+  begin.disabled = !passed;
+  actions(
+    button("マイク許可・音量を確認", startMeter, true),
+    ...(meterPassed ? [button("認識テストを始める", () => startRecognition("test"), true)] : []),
+    begin
+  );
+}
+
+function showTest() {
+  meterPassed = false;
+  screen("test", "マイクテスト", "マイクを許可し、声で音量メーターが動くことを確認します。その後「こんにちは」など、短い一言を話してください。");
+  $("meter-area").hidden = false;
+  $("level").value = 0;
+  transcript();
+  testActions();
+}
+
+function stopMeter() {
+  const run = meterRun;
+  if (!run) return;
+  meterRun = null;
+  cancelAnimationFrame(run.frame);
+  run.stream?.getTracks().forEach(track => track.stop());
+  if (run.context && run.context.state !== "closed") {
+    run.context.close().catch(() => {});
+  }
+}
+
+async function startMeter() {
+  if (meterRun || recognitionRun || speechRun) return;
+  clearError();
+  transcript();
+  meterPassed = false;
+  $("level").value = 0;
+
+  if (!navigator.mediaDevices?.getUserMedia || !AudioContext) {
+    showError("NotSupportedError", "この開き方ではマイク音量を測定できません。ファイルのプレビュー画面ではなく、Safariのタブで開けるか確認してください");
+    return;
+  }
+
+  const run = { frame: 0, context: null, stream: null };
+  meterRun = run;
+  status("マイクの許可を確認しています。");
+  actions(button("キャンセル", () => {
+    stopMeter();
+    status();
+    testActions();
+  }, true));
+
+  try {
+    run.context = new AudioContext();
+    const resumed = run.context.resume().then(() => null, error => error);
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (meterRun !== run) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    run.stream = stream;
+    const resumeError = await resumed;
+    if (meterRun !== run) return;
+    if (resumeError) throw resumeError;
+
+    const analyser = run.context.createAnalyser();
+    analyser.fftSize = 1024;
+    run.context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const next = button("音量確認を終えて認識テストへ", () => {
+      stopMeter();
+      startRecognition("test");
+    });
+    next.disabled = true;
+    actions(next, button("キャンセル", () => {
+      stopMeter();
+      meterPassed = false;
+      $("level").value = 0;
+      status();
+      testActions();
+    }, true));
+    status("声を出してメーターを確認してください。");
+
+    const update = () => {
+      if (meterRun !== run) return;
+      analyser.getByteTimeDomainData(samples);
+      let squares = 0;
+      for (const sample of samples) squares += ((sample - 128) / 128) ** 2;
+      const rms = Math.sqrt(squares / samples.length);
+      $("level").value = Math.min(1, rms * 6);
+      if (!meterPassed && rms >= 0.012) {
+        meterPassed = true;
+        next.disabled = false;
+        status("音量を検出しました。次へ進めます。");
+      }
+      run.frame = requestAnimationFrame(update);
+    };
+    update();
+  } catch (error) {
+    if (meterRun !== run) return;
+    stopMeter();
+    status();
+    showError(error.name || "MicrophoneError", error.message);
+    testActions();
+  }
+}
+
+function speak(text, after, retry) {
+  if (speechRun || recognitionRun || meterRun) return;
+  clearError();
+
+  if (!synth || !window.SpeechSynthesisUtterance) {
+    showError("NotSupportedError", "このブラウザでは読み上げを利用できません");
+    actions(button("読み上げを再試行", retry, true));
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "ja-JP";
+  utterance.rate = 0.9;
+  const voices = synth.getVoices().filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang));
+  const voice = voices.find(voice => voice.localService) || voices[0];
+  if (voice) utterance.voice = voice;
+
+  const run = { utterance, timer: 0 };
+  speechRun = run;
+  actions();
+  status("面接官が話しています。");
+
+  function finish(errorName) {
+    if (speechRun !== run) return;
+    clearTimeout(run.timer);
+    speechRun = null;
+    $("portrait").classList.remove("talking");
+    if (errorName) {
+      synth.cancel();
+      status();
+      showError(errorName, "音量と音声出力先を確認して、もう一度お試しください");
+      actions(button("読み上げを再試行", retry, true));
+      return;
+    }
+    after();
+  }
+
+  utterance.onstart = () => $("portrait").classList.add("talking");
+  utterance.onend = () => finish();
+  utterance.onerror = event => finish(event.error || "SpeechSynthesisError");
+  run.timer = setTimeout(() => finish("SpeechSynthesisTimeout"), 25000);
+
+  try {
+    synth.speak(utterance);
+  } catch (error) {
+    finish(error.name || "SpeechSynthesisError");
+  }
+}
+
+function startRecognition(kind) {
+  if (recognitionRun || speechRun || meterRun) return;
+  clearError();
+  transcript();
+  const retry = () => startRecognition(kind);
+
+  function failed(name, detail = "") {
+    $("portrait").classList.remove("listening");
+    status();
+    showError(name, detail);
+    if (kind === "test") {
+      testActions();
+    } else {
+      actions(
+        button("マイクを開始", retry),
+        button("質問をもう一度聞く", playQuestion, true)
+      );
+    }
+  }
+
+  if (!SpeechRecognition) {
+    failed("NotSupportedError", "Safariの音声認識を利用できません。Safariのタブで開いているか確認してください");
+    return;
+  }
+
+  let recognition;
+  try {
+    recognition = new SpeechRecognition();
+  } catch (error) {
+    failed(error.name || "SpeechRecognitionError", error.message);
+    return;
+  }
+
+  recognition.lang = "ja-JP";
+  recognition.interimResults = true;
+  recognition.continuous = false;
+
+  const run = { recognition, timer: 0, finalText: "", interimText: "", error: "" };
+  recognitionRun = run;
+  status("マイクを準備しています。");
+  const stop = button("話し終えた", () => {
+    stop.disabled = true;
+    status("認識結果を確定しています。");
+    try {
+      recognition.stop();
+      armTimeout(5000);
+    } catch (error) {
+      settle(error.name || "SpeechRecognitionError", true);
+    }
+  }, true);
+  stop.disabled = true;
+  actions(stop);
+
+  function armTimeout(ms) {
+    clearTimeout(run.timer);
+    run.timer = setTimeout(() => settle("SpeechRecognitionTimeout", true), ms);
+  }
+
+  function settle(errorName = "", abort = false) {
+    if (recognitionRun !== run) return;
+    clearTimeout(run.timer);
+    recognitionRun = null;
+    recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null;
+    $("portrait").classList.remove("listening");
+
+    if (abort) {
+      try { recognition.abort(); } catch {}
+    }
+
+    if (errorName) {
+      failed(errorName, errorName === "SpeechRecognitionTimeout" ? "音声認識から応答がありませんでした" : "");
+      return;
+    }
+
+    const text = run.finalText.trim();
+    if (!text) {
+      failed("no-speech", "確定した文字がありません。もう一度、マイクに向かって話してください");
+      return;
+    }
+
+    transcript(text);
+    if (kind === "test") {
+      status("認識テストに成功しました。");
+      testActions(true);
+      return;
+    }
+    status("回答を確認し、次へ進んでください。");
+    actions(
+      button("回答を確定して次へ", () => advance(text)),
+      button("答え直す", retry, true)
+    );
+  }
+
+  recognition.onstart = () => {
+    if (recognitionRun !== run) return;
+    $("portrait").classList.add("listening");
+    stop.disabled = false;
+    status("聞き取り中です。話してください。");
+    armTimeout(60000);
+  };
+
+  recognition.onresult = event => {
+    if (recognitionRun !== run) return;
+    const complete = [];
+    const pending = [];
+    for (const result of Array.from(event.results)) {
+      (result.isFinal ? complete : pending).push(result[0].transcript);
+    }
+    run.finalText = complete.join("").trim();
+    run.interimText = pending.join("").trim();
+    transcript(run.finalText, run.interimText);
+  };
+
+  recognition.onerror = event => {
+    if (recognitionRun !== run) return;
+    run.error = event.error || "SpeechRecognitionError";
+    showError(run.error);
+    armTimeout(2000);
+  };
+
+  recognition.onend = () => settle(run.error);
+  armTimeout(8000);
+  try {
+    recognition.start();
+  } catch (error) {
+    settle(error.name || "SpeechRecognitionError");
+  }
+}
+
+function showDoor() {
+  answers = [];
+  current = null;
+  nextBase = 0;
+  followupCount = 0;
+  screen("door", "面接室の前", "ドアを3回ノックするつもりで、ボタンを押してください。");
+  actions(button("ドアをノックする", knock));
+}
+
+function knock() {
+  screen("entry", "入室・挨拶", "面接官の返事を待ちます。");
+  speak("どうぞ、お入りください。", () => {
+    $("instruction").textContent = "「失礼します」と声に出して入室し、椅子の横で「よろしくお願いします」と挨拶しましょう。";
+    status("挨拶を終えたらボタンを押してください。");
+    actions(button("入室して挨拶した", inviteToSit));
+  }, knock);
+}
+
+function inviteToSit() {
+  screen("sit", "着席", "着席の案内を待ちます。");
+  speak("よろしくお願いします。どうぞ、お掛けください。", () => {
+    $("instruction").textContent = "「失礼します」と声に出してから着席しましょう。";
+    actions(button("着席した・質問を聞く", nextQuestion));
+  }, inviteToSit);
+}
+
+function nextQuestion() {
+  if (nextBase >= 6) {
+    closeInterview();
+    return;
+  }
+  const index = nextBase++;
+  current = { base: index, followup: false, text: questions[index][0] };
+  playQuestion();
+}
+
+function playQuestion() {
+  const prefix = current.followup ? "深掘り" : "定番";
+  screen("question", current.text, "読み上げが終わるとマイクが始まります。", `${answers.length + 1}問目・${prefix}`);
+  speak(current.text, () => {
+    $("instruction").textContent = "聞き取りが始まったら、面接官に向かって話してください。";
+    startRecognition("answer");
+  }, playQuestion);
+}
+
+const topicPatterns = [
+  ["部活動", /部活動|部活|吹奏楽|サッカー|野球|バスケ|テニス|陸上|美術部|合唱/],
+  ["学習", /学習|勉強|授業|数学|英語|理科|国語|社会|課題/],
+  ["学校行事", /学校行事|文化祭|体育祭|合唱祭|委員会|生徒会/],
+  ["周囲との協力", /協力|仲間|友達|友人|チーム|先輩|後輩/]
+];
+
+function followupFor(base, text) {
+  const topic = topicPatterns.find(([, pattern]) => pattern.test(text))?.[0];
+
+  if (topic === "部活動") {
+    return "お話に出てきた部活動について、特に印象に残った場面を一つ教えてください。";
+  }
+  if (topic === "学習") {
+    return "お話にあった学習について、どんな取り組み方をしたか、またはしてみたいかを教えてください。";
+  }
+  if (topic === "学校行事") {
+    return "お話に出てきた行事や活動について、自分が担当したこと、または担当してみたいことを教えてください。";
+  }
+  if (topic === "周囲との協力") {
+    return "周りの人と関わるときに、あなた自身が大切にしていることを教えてください。";
+  }
+  if (!observations(text).concrete) {
+    return base === 0
+      ? "今の志望理由につながったきっかけを、一つ教えてください。"
+      : "今のお話について、具体的な場面を一つ教えてください。";
+  }
+  return base === 0
+    ? "今の志望理由を踏まえて、入学後にまず何をしたいですか。"
+    : "今のお話から得た気づきを、今後どのように生かしたいですか。";
+}
+
+function advance(text) {
+  answers.push({ ...current, answer: text });
+  if (!current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
+    followupCount++;
+    current = { base: current.base, followup: true, text: followupFor(current.base, text) };
+    playQuestion();
+    return;
+  }
+  nextQuestion();
+}
+
+function closeInterview() {
+  screen("exit", "終了の挨拶", "面接官の言葉を聞いてから、退出の挨拶をしましょう。");
+  speak("以上で面接を終わります。ありがとうございました。", () => {
+    $("instruction").textContent = "立って「ありがとうございました」と一礼し、ドアの前で「失礼します」と挨拶しましょう。";
+    actions(button("退出した・講評を見る", finishInterview));
+  }, closeInterview);
+}
+
+const criteria = [
+  { name: "回答の長さ", max: 20 },
+  { name: "具体性", max: 25 },
+  { name: "結論先行", max: 20 },
+  { name: "丁寧な語尾", max: 20 },
+  { name: "質問に沿うキーワード", max: 15 }
+];
+
+const keyPatterns = [
+  /志望|入学|御校|貴校|本校|高校|魅力|学びたい|進学|教育|説明会/,
+  /取り組|頑張|力を入れ|練習|努力|続け|活動|役割|工夫/,
+  /長所|強み|得意|粘り強|責任感|継続|協力|丁寧|計画|傾聴/,
+  /入学|高校|取り組|挑戦|学び|参加|目標|入りたい|したい/,
+  /困難|課題|苦手|失敗|改善|克服|工夫|乗り越|練習|相談/,
+  /将来|目標|興味|進路|仕事|学び|なりたい|したい/
+];
+
+function observations(text) {
+  const trimmed = text.trim().replace(/[。！？!?]+$/u, "");
+  const sentences = (text.match(/[^。！？!?]+[。！？!?]*/gu) || [])
+    .map(part => part.trim()).filter(Boolean);
+  const first = (sentences[0] || trimmed).split(/[、,]/u)[0];
+  const length = Array.from(trimmed.replace(/[\s\p{P}]/gu, "")).length;
+  return {
+    length,
+    sentences,
+    concrete: /例えば|たとえば|具体的には|[0-9０-９一二三四五六七八九十]+(?:回|人|年|月|日|分|時間)|大会|文化祭|体育祭|放課後|発表|係|担当|委員会/.test(text),
+    direct: !/^(?:(?:はい|えっと|ええと|あの|そうですね)[、,\s]*)?(?:まず|以前|中学[一二三123]年の|最初|例えば|たとえば|理由は|きっかけは)/.test(first)
+      && /です|ます|したい|思い|考え|志望|長所|力を入れ|取り組|興味/.test(first),
+    polite: /(?:です|ます|でした|ました|ません|でしょう)(?:ね|よ)?$/u.test(trimmed)
+  };
+}
+
+function polished(text) {
+  const clean = text.trim()
+    .replace(/^(?:(?:えーと|えっと|ええと|あの|そうですね)[、,\s]+)+/u, "")
+    .replace(/[。！？!?]+$/u, "").trim();
+  if (!clean) return text;
+
+  const endings = [
+    [/ありませんでした$/u, "ありませんでした"], [/だった$/u, "でした"],
+    [/している$/u, "しています"], [/していた$/u, "していました"],
+    [/しました$/u, "しました"], [/思う$/u, "思います"], [/考える$/u, "考えます"],
+    [/頑張った$/u, "頑張りました"], [/学んだ$/u, "学びました"],
+    [/続けた$/u, "続けました"], [/できた$/u, "できました"],
+    [/したい$/u, "したいです"], [/たい$/u, "たいです"], [/した$/u, "しました"],
+    [/する$/u, "します"], [/だ$/u, "です"]
+  ];
+  const ending = endings.find(([pattern]) => pattern.test(clean));
+  return `${ending ? clean.replace(ending[0], ending[1]) : clean}。`;
+}
+
+function correction(text, info, keywords) {
+  const original = info.sentences.length ? info.sentences : [text];
+  const first = original[0];
+  const conclusion = original.findIndex((sentence, index) =>
+    index > 0 && /^(?:私の長所|私が力を入れた|志望した理由|入学後は|私は.{1,35}(?:したい|志望))/.test(sentence));
+
+  if (!info.direct && conclusion > 0) {
+    const reordered = [original[conclusion], ...original.filter((_, index) => index !== conclusion)];
+    return {
+      quote: original[conclusion],
+      advice: "結論が途中にあります。この一文を冒頭に移し、残りを理由や説明として続けましょう。",
+      example: reordered.map(polished).join("")
+    };
+  }
+  if (!info.polite) {
+    const last = original.at(-1);
+    const rewrite = polished(last);
+    if (observations(rewrite).polite) {
+      return { quote: last, advice: "最後の文を「です」「ます」調に整えましょう。", example: rewrite };
+    }
+  }
+  if (!info.concrete || info.length < 24) {
+    return {
+      quote: first,
+      advice: "この一文のあとに、実際の場面や自分の行動を一つ続けましょう。言い換え例は、今回話した範囲で整えた冒頭です。",
+      example: polished(first)
+    };
+  }
+  if (!info.direct || !keywords) {
+    return {
+      quote: first,
+      advice: "冒頭で、質問への答えに当たる部分を一文で言い切りましょう。次の一文で理由や経験を伝えると、答えが追いやすくなります。",
+      example: polished(first.split(/[、,]/u).find(part => /です|ます|でした|ました/.test(part)) || first)
+    };
+  }
+
+  const long = original.reduce((longest, sentence) => sentence.length > longest.length ? sentence : longest, "");
+  const parts = long.split(/[、,]/u).map(part => part.trim()).filter(Boolean);
+  if (parts.length > 1 && /(?:です|ます|でした|ました)$/u.test(parts[0])) {
+    return {
+      quote: long,
+      advice: "読点の前ですでに意味が通るので、そこで文を区切って一拍置きましょう。",
+      example: [polished(parts[0]), polished(parts.slice(1).join("、"))].join("")
+    };
+  }
+  return {
+    quote: long,
+    advice: "この文のあとで一拍置き、次の情報に進みましょう。文末まで同じ速さで言い切る練習をしてください。",
+    example: polished(long)
+  };
+}
+
+function assess() {
+  const totals = criteria.map(() => 0);
+  const comments = answers.map(item => {
+    const info = observations(item.answer);
+    const keywords = item.followup
+      ? /例えば|たとえば|具体|とき|時|場面|きっかけ|工夫|担当|練習|学ん|したい|ため|から|ました/.test(item.answer)
+      : keyPatterns[item.base].test(item.answer);
+    const points = [
+      info.length >= 35 && info.length <= 180 ? 20 : info.length >= 24 ? 14 : info.length >= 10 ? 8 : 3,
+      info.concrete ? 25 : /ので|ため|から|その結果|工夫/.test(item.answer) ? 13 : 5,
+      info.direct ? 20 : 8,
+      info.polite ? 20 : 6,
+      keywords ? 15 : 5
+    ];
+    points.forEach((value, index) => totals[index] += value);
+    return { ...item, ...correction(item.answer, info, keywords) };
+  });
+  const breakdown = criteria.map(({ name, max }, index) => ({
+    name, max, points: Math.round(totals[index] / answers.length)
+  }));
+  return {
+    date: new Date().toISOString(),
+    score: breakdown.reduce((total, item) => total + item.points, 0),
+    breakdown,
+    comments
+  };
+}
+
+function renderFeedback(record, container) {
+  const score = element("p", `${record.score} `, "score");
+  score.append(element("small", "/ 100点"));
+  const breakdown = element("dl");
+  for (const item of record.breakdown) {
+    const row = element("div");
+    row.append(element("dt", item.name), element("dd", `${item.points} / ${item.max}点`));
+    breakdown.append(row);
+  }
+  container.append(
+    score,
+    element("p", "認識された回答文から項目ごとの平均点を計算した、練習用の目安です。", "muted"),
+    breakdown,
+    element("h3", "修正点と言い換え例")
+  );
+  record.comments.forEach((item, index) => {
+    const detail = element("details");
+    detail.open = index === 0;
+    detail.append(
+      element("summary", `${index + 1}. ${item.text}`),
+      element("p", "実際の回答から引用", "muted"),
+      element("blockquote", `「${item.quote}」`),
+      element("p", item.advice),
+      element("p", "本人の言葉を使った例", "muted"),
+      element("blockquote", `「${item.example}」`)
+    );
+    container.append(detail);
+  });
+}
+
+function finishInterview() {
+  if (view !== "exit" || answers.length < 6) return;
+  const record = assess();
+  records.unshift(record);
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(records));
+    storageMessage = "";
+  } catch (error) {
+    storageMessage = `練習記録を保存できませんでした（${error.name}）。このページを開いている間は記録を表示できます。`;
+  }
+  screen("feedback", "面接の講評", `${answers.length}問の練習が終わりました。`);
+  $("feedback").replaceChildren();
+  renderFeedback(record, $("feedback"));
+  $("feedback").hidden = false;
+  status(storageMessage || "練習記録を保存しました。");
+  actions(button("新しい練習を始める", showTest, true));
+}
+
+function renderRecords() {
+  const list = $("record-list");
+  list.replaceChildren();
+  if (storageMessage) list.append(element("p", storageMessage, "muted"));
+  if (!records.length) {
+    list.append(element("p", "練習を終えると、ここに記録が表示されます。", "muted"));
+    return;
+  }
+  const format = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+  for (const record of records) {
+    const detail = element("details");
+    detail.append(element("summary", `${format.format(new Date(record.date))}　${record.score}点`));
+    renderFeedback(record, detail);
+    list.append(detail);
+  }
+}
+
+try {
+  const stored = JSON.parse(localStorage.getItem(storageKey) || "[]");
+  if (Array.isArray(stored)) {
+    records = stored.filter(record => record && Number.isFinite(Date.parse(record.date))
+      && Number.isFinite(record.score) && Array.isArray(record.breakdown) && Array.isArray(record.comments));
+  }
+} catch (error) {
+  storageMessage = `保存済みの記録を読み込めませんでした（${error.name}）。`;
+}
+
+questions.forEach(([question, tip], index) => {
+  const detail = element("details");
+  detail.append(element("summary", `${index + 1}. ${question}`), element("p", tip));
+  $("question-list").append(detail);
+});
+
+for (const [group, items] of Object.entries(manners)) {
+  const list = element("div", undefined, "checks");
+  for (const item of items) {
+    const check = button(`□ ${item}`, () => {
+      const pressed = check.getAttribute("aria-pressed") === "true";
+      check.setAttribute("aria-pressed", String(!pressed));
+      check.textContent = `${pressed ? "□" : "✓"} ${item}`;
+    });
+    check.className = "check";
+    check.setAttribute("aria-pressed", "false");
+    list.append(check);
+  }
+  $("manners-list").append(element("h3", group), list);
+}
+
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+
+function selectTab(tab) {
+  for (const candidate of tabs) {
+    const selected = candidate === tab;
+    candidate.setAttribute("aria-selected", String(selected));
+    candidate.tabIndex = selected ? 0 : -1;
+    $(candidate.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (tab.id === "tab-records") renderRecords();
+}
+
+tabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectTab(tab));
+  tab.addEventListener("keydown", event => {
+    const target = {
+      ArrowLeft: tabs[(index + tabs.length - 1) % tabs.length],
+      ArrowRight: tabs[(index + 1) % tabs.length],
+      Home: tabs[0],
+      End: tabs[tabs.length - 1]
+    }[event.key];
+    if (!target) return;
+    event.preventDefault();
+    selectTab(target);
+    target.focus();
+  });
+});
+
+window.addEventListener("pagehide", () => {
+  if (meterRun) {
+    stopMeter();
+    meterPassed = false;
+    $("level").value = 0;
+    status();
+    testActions();
+  }
+  if (recognitionRun) {
+    const run = recognitionRun;
+    recognitionRun = null;
+    clearTimeout(run.timer);
+    const recognition = run.recognition;
+    recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null;
+    try { recognition.abort(); } catch {}
+    $("portrait").classList.remove("listening");
+    status("マイクを停止しました。");
+    if (view === "test") {
+      testActions();
+    } else {
+      actions(button("マイクを再開", () => startRecognition("answer")),
+        button("質問をもう一度聞く", playQuestion, true));
+    }
+  }
+  if (speechRun) {
+    const run = speechRun;
+    speechRun = null;
+    clearTimeout(run.timer);
+    synth.cancel();
+    $("portrait").classList.remove("talking");
+    status("読み上げを停止しました。");
+    const replay = { entry: knock, sit: inviteToSit, question: playQuestion, exit: closeInterview }[view];
+    if (replay) actions(button("読み上げを再開", replay));
+  }
+});
+
+showTest();
+</script>
+
+<!--
+このアプリは外部リソースの読み込みや独自の通信を行いません。
+Safariの音声認識はOSの音声サービスに依存し、端末の設定や回線が必要な場合があります。
+ローカルHTMLを開く方法によっては、マイク・音声認識・保存が制限されます。
+iPhone実機での動作は未確認です。
+Safariの音声認識の仕様: https://webkit.org/blog/11648/new-webkit-features-in-safari-14-1/
+-->
+</body>
+</html>
