@@ -441,14 +441,25 @@ function speak(text, after, retry) {
     return;
   }
 
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "ja-JP";
-  utterance.rate = 0.9;
-  const voices = synth.getVoices().filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang));
-  const voice = voices.find(voice => voice.localService) || voices[0];
-  if (voice) utterance.voice = voice;
+  // 文ごとに区切って間を取りながら読むと、一息で読み上げるより自然に聞こえる
+  const chunks = (String(text).match(/[^。！？]+[。！？]?/g) || [String(text)])
+    .map(part => part.trim())
+    .filter(Boolean);
 
-  const run = { utterance, timer: 0 };
+  // 端末にある日本語の声から、品質の高いものを優先して選ぶ
+  const voices = synth.getVoices().filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang));
+  const voiceScore = voice => {
+    const id = `${voice.name} ${voice.voiceURI}`.toLowerCase();
+    let score = 0;
+    if (id.includes("premium")) score += 40;
+    if (id.includes("enhanced")) score += 30;
+    if (id.includes("kyoko")) score += 20;
+    if (voice.localService) score += 5;
+    return score;
+  };
+  const voice = voices.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
+
+  const run = { utterance: null, timer: 0, pause: 0 };
   speechRun = run;
   actions();
   status("面接官が話しています。");
@@ -456,6 +467,7 @@ function speak(text, after, retry) {
   function finish(errorName) {
     if (speechRun !== run) return;
     clearTimeout(run.timer);
+    clearTimeout(run.pause);
     speechRun = null;
     $("portrait").classList.remove("talking");
     if (errorName) {
@@ -468,16 +480,33 @@ function speak(text, after, retry) {
     after();
   }
 
-  utterance.onstart = () => $("portrait").classList.add("talking");
-  utterance.onend = () => finish();
-  utterance.onerror = event => finish(event.error || "SpeechSynthesisError");
-  run.timer = setTimeout(() => finish("SpeechSynthesisTimeout"), 25000);
-
-  try {
-    synth.speak(utterance);
-  } catch (error) {
-    finish(error.name || "SpeechSynthesisError");
+  let index = 0;
+  function next() {
+    if (speechRun !== run) return;
+    if (index >= chunks.length) {
+      finish();
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(chunks[index]);
+    index += 1;
+    utterance.lang = "ja-JP";
+    utterance.rate = 0.95;
+    if (voice) utterance.voice = voice;
+    run.utterance = utterance;
+    utterance.onstart = () => $("portrait").classList.add("talking");
+    utterance.onend = () => {
+      if (speechRun === run) run.pause = setTimeout(next, 150);
+    };
+    utterance.onerror = event => finish(event.error || "SpeechSynthesisError");
+    try {
+      synth.speak(utterance);
+    } catch (error) {
+      finish(error.name || "SpeechSynthesisError");
+    }
   }
+
+  run.timer = setTimeout(() => finish("SpeechSynthesisTimeout"), 25000);
+  next();
 }
 
 function startRecognition(kind, isRetry = false) {
