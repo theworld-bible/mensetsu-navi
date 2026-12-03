@@ -438,11 +438,16 @@ function playLine(file, text, after, retry) {
   speechRun = run;
   actions();
   status("面接官が話しています。");
+  let started = false;
+  const cleanup = () => {
+    clearTimeout(run.startTimer);
+    lineAudio.onplaying = lineAudio.onended = lineAudio.onerror = null;
+  };
   const done = failed => {
     if (speechRun !== run) return;
     speechRun = null;
+    cleanup();
     $("portrait").classList.remove("talking");
-    lineAudio.onplaying = lineAudio.onended = lineAudio.onerror = null;
     if (failed) {
       // 音声ファイルが再生できなければ、端末の読み上げで代替する
       speakTTS(text, after, retry);
@@ -451,10 +456,28 @@ function playLine(file, text, after, retry) {
     after();
   };
   lineAudio.src = file;
-  lineAudio.onplaying = () => $("portrait").classList.add("talking");
+  lineAudio.onplaying = () => {
+    started = true;
+    clearTimeout(run.startTimer);
+    $("portrait").classList.add("talking");
+  };
   lineAudio.onended = () => done(false);
-  lineAudio.onerror = () => done(true);
-  lineAudio.play().catch(() => done(true));
+  // 再生が始まった後のエラーでは代替読み上げに切り替えない（同じ文が二重に流れるのを防ぐ）
+  lineAudio.onerror = () => {
+    if (started) done(false);
+  };
+  // 2.5秒待っても再生が始まらなければ、端末の読み上げで代替する
+  run.startTimer = setTimeout(() => {
+    if (speechRun === run && !started) done(true);
+  }, 2500);
+  lineAudio.play().catch(() => {
+    if (!started) {
+      clearTimeout(run.startTimer);
+      run.startTimer = setTimeout(() => {
+        if (speechRun === run && !started) done(true);
+      }, 400);
+    }
+  });
 }
 
 function speakTTS(text, after, retry) {
