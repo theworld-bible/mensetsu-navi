@@ -295,7 +295,6 @@ function transcript(finalText = "", interimText = "") {
 
 function testActions(passed = false) {
   const begin = button("面接練習を始める", showDoor);
-  
   actions(
     button("マイク許可・音量を確認", startMeter, true),
     ...(meterPassed ? [button("認識テストを始める", () => startRecognition("test"), true)] : []),
@@ -375,7 +374,7 @@ async function startMeter() {
     }, true));
     status("声を出してメーターを確認してください。");
 
-    const meterStartedAt = Date.now();    
+    const meterStartedAt = Date.now();
     const update = () => {
       if (meterRun !== run) return;
       analyser.getByteTimeDomainData(samples);
@@ -386,7 +385,7 @@ async function startMeter() {
       if (!meterPassed && (rms >= 0.012 || Date.now() - meterStartedAt > 3000)) {
         meterPassed = true;
         next.disabled = false;
-        status(rms >= 0.012 ? "音量を検出しました。次へ進めます。" : "次へ進めます。" );
+        status(rms >= 0.012 ? "音量を検出しました。次へ進めます。" : "次へ進めます。");
       }
       run.frame = requestAnimationFrame(update);
     };
@@ -429,7 +428,7 @@ function speak(text, after, retry) {
   };
   const voice = voices.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
 
-  const run = { utterance: null, timer: 0, pause: 0 };
+  const run = { utterance: null, timer: 0, pause: 0, startTimer: 0 };
   speechRun = run;
   actions();
   status("面接官が話しています。");
@@ -438,6 +437,7 @@ function speak(text, after, retry) {
     if (speechRun !== run) return;
     clearTimeout(run.timer);
     clearTimeout(run.pause);
+    clearTimeout(run.startTimer);
     speechRun = null;
     $("portrait").classList.remove("talking");
     if (errorName) {
@@ -457,26 +457,56 @@ function speak(text, after, retry) {
       finish();
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(chunks[index]);
+    const chunkText = chunks[index];
     index += 1;
-    utterance.lang = "ja-JP";
-    utterance.rate = 0.95;
-    if (voice) utterance.voice = voice;
-    run.utterance = utterance;
-    utterance.onstart = () => $("portrait").classList.add("talking");
-    utterance.onend = () => {
-      if (speechRun === run) run.pause = setTimeout(next, 150);
+    let started = false;
+    let retried = false;
+    const attempt = useVoice => {
+      if (speechRun !== run) return;
+      const utterance = new SpeechSynthesisUtterance(chunkText);
+      utterance.lang = "ja-JP";
+      utterance.rate = 0.95;
+      if (useVoice && voice) utterance.voice = voice;
+      run.utterance = utterance;
+      utterance.onstart = () => {
+        started = true;
+        clearTimeout(run.startTimer);
+        $("portrait").classList.add("talking");
+      };
+      utterance.onend = () => {
+        if (speechRun === run) run.pause = setTimeout(next, 150);
+      };
+      utterance.onerror = event => finish(event.error || "SpeechSynthesisError");
+      try {
+        synth.speak(utterance);
+      } catch (error) {
+        finish(error.name || "SpeechSynthesisError");
+        return;
+      }
+      // iOSでは声データの準備ができていないと発話が始まらないことがある。
+      // 3秒待っても始まらなければ、声を指定せずに1回だけやり直す
+      clearTimeout(run.startTimer);
+      run.startTimer = setTimeout(() => {
+        if (speechRun !== run || started) return;
+        try { synth.cancel(); } catch (error) { /* そのまま進める */ }
+        if (!retried) {
+          retried = true;
+          setTimeout(() => attempt(false), 60);
+        } else {
+          finish("SpeechSynthesisTimeout");
+        }
+      }, 3000);
     };
-    utterance.onerror = event => finish(event.error || "SpeechSynthesisError");
-    try {
-      synth.speak(utterance);
-    } catch (error) {
-      finish(error.name || "SpeechSynthesisError");
-    }
+    attempt(true);
   }
 
+  // 詰まった読み上げキューをほぐしてから始める（iOSで無音のまま固まる対策）
+  try {
+    synth.cancel();
+    if (synth.resume) synth.resume();
+  } catch (error) { /* そのまま進める */ }
   run.timer = setTimeout(() => finish("SpeechSynthesisTimeout"), 25000);
-  next();
+  setTimeout(next, 60);
 }
 
 function startRecognition(kind, isRetry = false) {
