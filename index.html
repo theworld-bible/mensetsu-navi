@@ -79,7 +79,9 @@
     line-height: 0;
   }
 
-  .hero video { width: 100%; height: auto; display: block; }
+  .hero { position: relative; aspect-ratio: 16 / 9; background: #20362a; }
+  .hero video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .45s ease; }
+  .hero video.front { opacity: 1; }
 
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .actions button, .check {
@@ -139,7 +141,8 @@
 
   <section class="card" id="practice" role="tabpanel" aria-labelledby="tab-practice">
     <div class="hero" id="portrait">
-      <video id="interviewer-video" src="interviewer-talking.mp4" poster="interviewer.jpg" muted playsinline preload="auto" aria-label="面接官の映像"></video>
+      <video id="interviewer-video" class="front" src="interviewer2-listening.mp4" poster="interviewer.jpg" muted loop playsinline preload="auto" aria-label="面接官の映像"></video>
+      <video id="interviewer-video-b" src="interviewer2-listening.mp4" poster="interviewer.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
     </div>
     <div id="progress" class="progress"></div>
     <h2 id="practice-title">マイクテスト</h2>
@@ -151,7 +154,7 @@
     </div>
 
     <div id="transcript-area" hidden>
-      <span id="transcript-label" class="muted">音声認識結果</span>
+      <span id="transcript-label" class="muted">あなたの発言（字幕表示のみ・確認は不要です）</span>
       <div id="transcript" class="transcript" aria-labelledby="transcript-label"></div>
     </div>
 
@@ -232,6 +235,8 @@ const RELAY_URL = "https://mensetsu-relay.japan-konno.workers.dev";
 let conversationLog = [];
 let relayNext = false;
 let answers = [];
+let answerBuffer = "";
+let answerResumeCount = 0;
 
 function element(tag, content, className) {
   const node = document.createElement(tag);
@@ -647,6 +652,11 @@ function startRecognition(kind, isRetry = false) {
         button("マイクを開始", retry),
         button("ボタンで進む（質問へ）", nextQuestion, true)
       );
+    } else if (kind === "exit") {
+      actions(
+        button("マイクを開始", retry),
+        button("講評を見る", finishInterview, true)
+      );
     } else {
       actions(
         button("マイクを開始", retry),
@@ -675,18 +685,8 @@ function startRecognition(kind, isRetry = false) {
   const run = { recognition, timer: 0, finalText: "", interimText: "", error: "" };
   recognitionRun = run;
   status("マイクを準備しています。");
-  const stop = button("話し終えた", () => {
-    stop.disabled = true;
-    status("認識結果を確定しています。");
-    try {
-      recognition.stop();
-      armTimeout(5000);
-    } catch (error) {
-      settle(error.name || "SpeechRecognitionError", true);
-    }
-  }, true);
-  stop.disabled = true;
-  actions(stop);
+  // 話し終わると自動で確定して次へ進む。途中で止めるボタンは出さない
+  actions();
 
   function armTimeout(ms) {
     clearTimeout(run.timer);
@@ -695,6 +695,7 @@ function startRecognition(kind, isRetry = false) {
 
   function settle(errorName = "", abort = false) {
     if (recognitionRun !== run) return;
+    if (kind !== "answer") stopVoiceMonitor();
     clearTimeout(run.timer);
     recognitionRun = null;
     recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null;
@@ -720,12 +721,35 @@ function startRecognition(kind, isRetry = false) {
       if (kind === "entry") inviteToSit(); else nextQuestion();
       return;
     }
-    status("回答を確認し、次へ進んでください。");
-    actions(
-      button("回答を確定して次へ", () => advance(text)),
-      button("答え直す", retry, true)
-    );
+    if (kind === "exit") {
+      conversationLog.push({ role: "student", text });
+      status("ありがとうございました。講評を表示します。");
+      finishInterview();
+      return;
+    }
+    // 回答は確認欄で止めず、そのまま次の質問へ進む（普通の会話の流れ）
+    const combined = answerBuffer ? `${answerBuffer} ${text}` : text;
+    const unfinished = /(ので|から|けど|ですが|ますが|て|で|し|、)$/.test(combined.trim()) || combined.length < 6;
+    if (kind === "answer" && unfinished && answerResumeCount < 3) {
+      // 言いかけで認識が切れたら、続きをそのまま聞く（遮らない）
+      answerBuffer = combined;
+      answerResumeCount += 1;
+      status("続けてどうぞ。聞き取りを続けます。");
+      setTimeout(() => startRecognition("answer", true), 500);
+      return;
+    }
+    answerBuffer = "";
+    answerResumeCount = 0;
+    status("聞き取りました。");
+    advance(combined, stopVoiceMonitor());
         return;
+    }
+
+    if (kind === "answer" && !isRetry && (errorName === "" || errorName === "no-speech")) {
+      // 考えている沈黙で終わらせない。落ち着いてもう一度だけ聞く
+      status("少し考えてからで大丈夫です。もう一度どうぞ。");
+      setTimeout(() => startRecognition("answer", true), 900);
+      return;
     }
 
     if (errorName === "aborted" && !isRetry) {
@@ -745,9 +769,9 @@ function startRecognition(kind, isRetry = false) {
 
 recognition.onstart = () => {
     if (recognitionRun !== run) return;
+    if (kind === "answer") startVoiceMonitor();
     $("portrait").classList.add("listening");
-    stop.disabled = false;
-    status("聞き取り中です。話してください。");
+    status("聞き取り中です。話してください。話し終わると自動で次へ進みます。");
     armTimeout(60000);
   };
 
@@ -827,7 +851,7 @@ function showDoor() {
 }
 
 function knock() {
-  interviewerClip = "interviewer-greeting.mp4";
+  interviewerClip = "interviewer2-talking.mp4";
   ambientClip = "";
   screen("entry", "入室・挨拶", "面接官の返事を待ちます。");
   speak("どうぞ、おはいりください。", () => {
@@ -838,7 +862,7 @@ function knock() {
 }
 
 function inviteToSit() {
-  interviewerClip = "interviewer-greeting.mp4";
+  interviewerClip = "interviewer2-talking.mp4";
   screen("sit", "着席", "着席の案内を待ちます。");
   speak("よろしくお願いします。どうぞ、お掛けください。", () => {
     conversationLog.push({ role: "interviewer", text: "よろしくお願いします。どうぞ、お掛けください。" });
@@ -863,8 +887,10 @@ function nextQuestion() {
 }
 
 function playQuestion() {
+  answerBuffer = "";
+  answerResumeCount = 0;
   conversationLog.push({ role: "interviewer", text: current.text });
-  interviewerClip = answers.length % 2 ? "interviewer-serious.mp4" : "interviewer-talking.mp4";
+  interviewerClip = "interviewer2-talking.mp4";
   const prefix = current.followup ? "深掘り" : "定番";
   screen("question", current.text, "読み上げが終わるとマイクが始まります。", `${answers.length + 1}問目・${prefix}`);
   speak(current.text, () => {
@@ -940,9 +966,20 @@ async function askCurrent() {
   playQuestion();
 }
 
-function advance(text) {
-  answers.push({ ...current, answer: text });
+function advance(text, voiceStats = null) {
+  answers.push({ ...current, answer: text, voice: voiceStats });
   conversationLog.push({ role: "student", text });
+  // 回答のあとは、面接官が少しメモを取ってから次へ進む（現実の面接の間）
+  videoOverride = "interviewer2-writing.mp4";
+  syncInterviewerVideo();
+  status("面接官がメモを取っています。");
+  setTimeout(() => {
+    videoOverride = "";
+    proceedAfterAnswer(text);
+  }, 2300);
+}
+
+function proceedAfterAnswer(text) {
   if (!current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
     followupCount++;
     current = { base: current.base, followup: true, text: followupFor(current.base, text) };
@@ -954,21 +991,69 @@ function advance(text) {
 }
 
 function closeInterview() {
-  interviewerClip = "interviewer-greeting.mp4";
+  interviewerClip = "interviewer2-talking.mp4";
   screen("exit", "終了の挨拶", "面接官の言葉を聞いてから、退出の挨拶をしましょう。");
   speak("以上で面接を終わります。ありがとうございました。", () => {
-    $("instruction").textContent = "立って「ありがとうございました」と一礼し、ドアの前で「失礼します」と挨拶しましょう。";
-    actions(button("退出した・講評を見る", finishInterview));
+    $("instruction").textContent = "立って「ありがとうございました」と一礼し、ドアの前で「失礼します」と声に出してください。聞き取ると講評を表示します。";
+    startRecognition("exit");
   }, closeInterview);
 }
 
 const criteria = [
-  { name: "回答の長さ", max: 20 },
-  { name: "具体性", max: 25 },
-  { name: "結論先行", max: 20 },
-  { name: "丁寧な語尾", max: 20 },
-  { name: "質問に沿うキーワード", max: 15 }
+  { name: "回答の長さ", max: 15 },
+  { name: "具体性", max: 20 },
+  { name: "結論先行", max: 15 },
+  { name: "丁寧な語尾", max: 15 },
+  { name: "質問に沿うキーワード", max: 15 },
+  { name: "声の大きさ", max: 10 },
+  { name: "元気さ", max: 10 }
 ];
+
+// 回答中のマイク音量を測る（声の大きさ・元気さの採点用）。取れなければ無理に測らない
+let voiceMonitor = null;
+function startVoiceMonitor() {
+  if (voiceMonitor) return;
+  stopVoiceMonitor();
+  if (!navigator.mediaDevices?.getUserMedia || !AudioContext) return;
+  try {
+    const context = new AudioContext();
+    if (context.resume) context.resume().catch(() => {});
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = [];
+      const buffer = new Uint8Array(analyser.fftSize);
+      const timer = setInterval(() => {
+        analyser.getByteTimeDomainData(buffer);
+        let squares = 0;
+        for (const value of buffer) squares += ((value - 128) / 128) ** 2;
+        samples.push(Math.sqrt(squares / buffer.length));
+      }, 120);
+      voiceMonitor = { context, stream, samples, timer };
+    }).catch(() => { try { context.close(); } catch (error) { /* そのまま進める */ } });
+  } catch (error) { /* 測定できなくても面接は続ける */ }
+}
+function stopVoiceMonitor() {
+  if (!voiceMonitor) return null;
+  const monitor = voiceMonitor;
+  voiceMonitor = null;
+  clearInterval(monitor.timer);
+  monitor.stream?.getTracks().forEach(track => track.stop());
+  if (monitor.context && monitor.context.state !== "closed") monitor.context.close().catch(() => {});
+  const samples = monitor.samples.filter(value => value > 0.002);
+  if (samples.length < 5) return null;
+  const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+  const peak = Math.max(...samples);
+  const variance = samples.reduce((a, b) => a + (b - avg) ** 2, 0) / samples.length;
+  return { avg, peak, cv: avg > 0 ? Math.sqrt(variance) / avg : 0 };
+}
+function voicePoints(stats) {
+  if (!stats) return null;
+  const volume = stats.avg >= 0.055 ? 10 : stats.avg >= 0.035 ? 8 : stats.avg >= 0.02 ? 5 : 3;
+  const energy = stats.cv >= 0.5 ? 10 : stats.cv >= 0.35 ? 8 : stats.cv >= 0.2 ? 5 : 3;
+  return [volume, energy];
+}
 
 const keyPatterns = [
   /志望|入学|御校|貴校|本校|高校|魅力|学びたい|進学|教育|説明会/,
@@ -1068,28 +1153,66 @@ function correction(text, info, keywords) {
 
 function assess() {
   const totals = criteria.map(() => 0);
+  const counts = criteria.map(() => 0);
   const comments = answers.map(item => {
     const info = observations(item.answer);
     const keywords = item.followup
       ? /例えば|たとえば|具体|とき|時|場面|きっかけ|工夫|担当|練習|学ん|したい|ため|から|ました/.test(item.answer)
       : keyPatterns[item.base].test(item.answer);
     const points = [
-      info.length >= 35 && info.length <= 180 ? 20 : info.length >= 24 ? 14 : info.length >= 10 ? 8 : 3,
-      info.concrete ? 25 : /ので|ため|から|その結果|工夫/.test(item.answer) ? 13 : 5,
-      info.direct ? 20 : 8,
-      info.polite ? 20 : 6,
+      info.length >= 35 && info.length <= 180 ? 15 : info.length >= 24 ? 11 : info.length >= 10 ? 6 : 2,
+      info.concrete ? 20 : /ので|ため|から|その結果|工夫/.test(item.answer) ? 10 : 4,
+      info.direct ? 15 : 6,
+      info.polite ? 15 : 5,
       keywords ? 15 : 5
     ];
-    points.forEach((value, index) => totals[index] += value);
+    const voice = voicePoints(item.voice);
+    if (voice) points.push(...voice); else points.push(null, null);
+    points.forEach((value, index) => {
+      if (value === null || value === undefined) return;
+      totals[index] += value;
+      counts[index] += 1;
+    });
     return { ...item, ...correction(item.answer, info, keywords) };
   });
   const breakdown = criteria.map(({ name, max }, index) => ({
-    name, max, points: Math.round(totals[index] / answers.length)
+    name, max,
+    points: counts[index] ? Math.round(totals[index] / counts[index]) : null,
+    measured: counts[index] > 0
   }));
+  const measuredMax = breakdown.reduce((total, item) => total + (item.measured ? item.max : 0), 0);
+  const measuredPoints = breakdown.reduce((total, item) => total + (item.measured ? item.points : 0), 0);
+  const score = measuredMax ? Math.round(measuredPoints / measuredMax * 100) : 0;
+  const ratio = item => item.measured ? item.points / item.max : -1;
+  const sorted = breakdown.filter(item => item.measured).sort((a, b) => ratio(b) - ratio(a));
+  const strongest = sorted[0];
+  const weakest = sorted[sorted.length - 1];
+  const band = score >= 80
+    ? "本番でも通用する水準です。答えの骨格ができているので、あとは声の大きさと間を整えれば十分戦えます。"
+    : score >= 60
+      ? "合格圏が見えてきた水準です。あと一歩で安定します。弱い項目を一つ潰すだけで、印象は大きく変わります。"
+      : score >= 40
+        ? "土台はできかけています。まず結論を先に言う型を身につけると、全体の聞き取りやすさが上がります。"
+        : "まずは型を作るところからです。結論→理由→具体例の順で、1問を30秒で言い切る練習から始めましょう。";
+  const overall = `${band} 今回いちばん良かったのは「${strongest.name}」（${strongest.points}/${strongest.max}点）です。逆に「${weakest.name}」（${weakest.points}/${weakest.max}点）が伸びしろで、ここが上がると総合点がそのまま伸びます。`;
+  const adviceByCriterion = {
+    "回答の長さ": "1問あたり30〜45秒（100〜150字ほど）を目安に、短すぎず長すぎず言い切る練習をしてください。",
+    "具体性": "どの回答にも、実際の場面を一つ入れてください（いつ・どこで・自分が何をしたか）。数字や担当した役割があると強くなります。",
+    "結論先行": "最初の一文で答えを言い切ってから、理由と具体例を続けてください。「私が力を入れたのは〜です。理由は〜」の型で固定しましょう。",
+    "丁寧な語尾": "文末は必ず「です」「ます」で閉じてください。言い切る前に一拍置くと、語尾が乱れにくくなります。",
+    "質問に沿うキーワード": "質問で聞かれた言葉（志望理由なら「志望」、長所なら「長所」）を、最初の2文の中でそのまま使って答えてください。",
+    "声の大きさ": "面接官の席まで届く大きさで、腹から声を出してください。スマホを机に置いたままでも拾える大きさが目安です。",
+    "元気さ": "文の頭と大事な言葉に少し力を入れ、抑揚をつけてください。一定の音量で平たく読むと、自信がなさそうに聞こえます。"
+  };
+  const weakestTwo = sorted.slice(-2).reverse();
+  const nextAdvice = weakestTwo.map(item => `【${item.name}】${adviceByCriterion[item.name]}`);
+  nextAdvice.push("次回は、今回いちばん点が低かった質問から始めて、同じ質問に2回続けて答えてください。2回目の変化がそのまま上達の証拠になります。");
   return {
     date: new Date().toISOString(),
-    score: breakdown.reduce((total, item) => total + item.points, 0),
+    score,
     breakdown,
+    overall,
+    nextAdvice,
     comments
   };
 }
@@ -1100,15 +1223,22 @@ function renderFeedback(record, container) {
   const breakdown = element("dl");
   for (const item of record.breakdown) {
     const row = element("div");
-    row.append(element("dt", item.name), element("dd", `${item.points} / ${item.max}点`));
+    row.append(element("dt", item.name), element("dd", item.measured === false ? "測定できず" : `${item.points} / ${item.max}点`));
     breakdown.append(row);
   }
   container.append(
     score,
     element("p", "認識された回答文から項目ごとの平均点を計算した、練習用の目安です。", "muted"),
-    breakdown,
-    element("h3", "修正点と言い換え例")
+    breakdown
   );
+  if (record.overall) {
+    container.append(element("h3", "講評"), element("p", record.overall));
+  }
+  if (Array.isArray(record.nextAdvice) && record.nextAdvice.length) {
+    container.append(element("h3", "次回へのアドバイス"));
+    for (const advice of record.nextAdvice) container.append(element("p", `・${advice}`));
+  }
+  container.append(element("h3", "修正点と言い換え例"));
   record.comments.forEach((item, index) => {
     const detail = element("details");
     detail.open = index === 0;
@@ -1135,7 +1265,7 @@ function finishInterview() {
     storageMessage = `練習記録を保存できませんでした（${error.name}）。このページを開いている間は記録を表示できます。`;
   }
   screen("feedback", "面接の講評", `${answers.length}問の練習が終わりました。`);
-  ambientClip = "interviewer-writing.mp4";
+  ambientClip = "interviewer2-writing.mp4";
   syncInterviewerVideo();
   $("feedback").replaceChildren();
   renderFeedback(record, $("feedback"));
@@ -1257,25 +1387,46 @@ window.addEventListener("pagehide", () => {
   }
 });
 
-// 面接官の映像を、読み上げ・聞き取りの状態に合わせて切り替える
-const interviewerVideo = $("interviewer-video");
-let interviewerClip = "interviewer-talking.mp4";
-let ambientClip = "";
-function syncInterviewerVideo() {
-  if (!interviewerVideo) return;
+// 面接官の映像を、読み上げ・聞き取りの状態に合わせて切り替える。
+// 2枚のレイヤーをクロスフェードさせるので、切り替えで画角が跳ばない。
+// どの状態でも必ずどれかのクリップがループ再生され続け、凍りつくことはない。
+const videoLayers = [$("interviewer-video"), $("interviewer-video-b")];
+let frontLayer = 0;
+let currentClip = "interviewer2-listening.mp4";
+let interviewerClip = "interviewer2-talking.mp4";
+let ambientClip = "interviewer2-listening.mp4";
+let videoOverride = "";
+function desiredClip() {
+  if (videoOverride) return videoOverride;
   const portrait = $("portrait");
-  let clip = "";
-  if (portrait.classList.contains("talking")) clip = interviewerClip;
-  else if (portrait.classList.contains("listening")) clip = "interviewer-listening.mp4";
-  else if (ambientClip) clip = ambientClip;
-  if (!clip) {
-    interviewerVideo.pause();
+  if (portrait.classList.contains("talking")) return interviewerClip;
+  if (portrait.classList.contains("listening")) return "interviewer2-listening.mp4";
+  return ambientClip || "interviewer2-listening.mp4";
+}
+function syncInterviewerVideo() {
+  const clip = desiredClip();
+  const front = videoLayers[frontLayer];
+  const back = videoLayers[1 - frontLayer];
+  if (clip === currentClip) {
+    if (front.paused) front.play().catch(() => {});
     return;
   }
-  if (!interviewerVideo.src.endsWith(clip)) interviewerVideo.src = clip;
-  interviewerVideo.play().catch(() => {});
+  currentClip = clip;
+  back.src = clip;
+  back.currentTime = Math.random() * 4;
+  back.play().then(() => {
+    back.classList.add("front");
+    front.classList.remove("front");
+    frontLayer = 1 - frontLayer;
+    setTimeout(() => { try { front.pause(); } catch (error) { /* そのまま進める */ } }, 500);
+  }).catch(() => {
+    // 再生が拒否されたら従来どおり前面レイヤーで差し替える
+    front.src = clip;
+    front.play().catch(() => {});
+  });
 }
 new MutationObserver(syncInterviewerVideo).observe($("portrait"), { attributes: true, attributeFilter: ["class"] });
+videoLayers[0].play().catch(() => {});
 
 showTest();
 </script>
