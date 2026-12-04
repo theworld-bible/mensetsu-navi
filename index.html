@@ -82,6 +82,8 @@
   .hero { position: relative; aspect-ratio: 16 / 9; background: #20362a; }
   .hero video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .45s ease; }
   .hero video.front { opacity: 1; }
+  .hero video#interviewer-lipsync { z-index: 3; }
+  .hero video#interviewer-lipsync.lipsync-on { opacity: 1; }
 
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .actions button, .check {
@@ -143,6 +145,7 @@
     <div class="hero" id="portrait">
       <video id="interviewer-video" class="front" src="interviewer2-listening.mp4" poster="interviewer.jpg" muted loop playsinline preload="auto" aria-label="面接官の映像"></video>
       <video id="interviewer-video-b" src="interviewer2-listening.mp4" poster="interviewer.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <video id="interviewer-lipsync" poster="interviewer.jpg" playsinline preload="none" aria-hidden="true"></video>
     </div>
     <div id="progress" class="progress"></div>
     <h2 id="practice-title">マイクテスト</h2>
@@ -431,7 +434,9 @@ function speak(text, after, retry) {
   if (speechRun || recognitionRun || meterRun) return;
   const file = LINE_AUDIO[String(text).trim()];
   if (file) {
-    playLine(file, text, after, retry);
+    // 定型セリフは口パク動画（音声入り）を優先再生し、だめなら従来の音声ファイル再生に落とす
+    const videoFile = "lipsync-" + file.split("/").pop().replace(/\.mp3$/, ".mp4");
+    playLineVideo(videoFile, file, text, after, retry);
     return;
   }
   speakRelayTTS(text, after, retry);
@@ -511,6 +516,60 @@ function playLine(file, text, after, retry) {
     if (speechRun === run && !started) done(true);
   }, 2500);
   lineAudio.play().catch(() => {
+    if (!started) {
+      clearTimeout(run.startTimer);
+      run.startTimer = setTimeout(() => {
+        if (speechRun === run && !started) done(true);
+      }, 400);
+    }
+  });
+}
+
+// 定型セリフの口パク動画（音声入り）を面接官レイヤーの一番上で再生する。
+// 再生が始まらなければ従来の音声ファイル再生（playLine）に落とす。
+function playLineVideo(videoFile, audioFile, text, after, retry) {
+  clearError();
+  const lv = $("interviewer-lipsync");
+  const run = { utterance: null, timer: 0, pause: 0, startTimer: 0 };
+  speechRun = run;
+  actions();
+  status("面接官が話しています。");
+  let started = false;
+  const cleanup = () => {
+    clearTimeout(run.startTimer);
+    lv.onplaying = lv.onended = lv.onerror = null;
+  };
+  const hide = () => {
+    lv.classList.remove("lipsync-on");
+    setTimeout(() => { try { lv.pause(); } catch (error) { /* そのまま進める */ } }, 320);
+  };
+  const done = failed => {
+    if (speechRun !== run) return;
+    speechRun = null;
+    cleanup();
+    hide();
+    if (failed) {
+      playLine(audioFile, text, after, retry);
+      return;
+    }
+    after();
+  };
+  lv.src = videoFile;
+  lv.onplaying = () => {
+    started = true;
+    clearTimeout(run.startTimer);
+    lv.classList.add("lipsync-on");
+  };
+  lv.onended = () => done(false);
+  // 再生が始まった後のエラーでは代替に切り替えない（同じ文が二重に流れるのを防ぐ）
+  lv.onerror = () => {
+    if (started) done(false);
+  };
+  // 2.5秒待っても再生が始まらなければ、音声ファイル再生で代替する
+  run.startTimer = setTimeout(() => {
+    if (speechRun === run && !started) done(true);
+  }, 2500);
+  lv.play().catch(() => {
     if (!started) {
       clearTimeout(run.startTimer);
       run.startTimer = setTimeout(() => {
@@ -1380,6 +1439,7 @@ window.addEventListener("pagehide", () => {
     clearTimeout(run.timer);
     synth.cancel();
     try { lineAudio.pause(); } catch (error) { /* そのまま進める */ }
+    try { const lv = $("interviewer-lipsync"); lv.pause(); lv.classList.remove("lipsync-on"); lv.onplaying = lv.onended = lv.onerror = null; } catch (error) { /* そのまま進める */ }
     $("portrait").classList.remove("talking");
     status("読み上げを停止しました。");
     const replay = { entry: knock, sit: inviteToSit, question: playQuestion, exit: closeInterview }[view];
