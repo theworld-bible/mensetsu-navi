@@ -1081,7 +1081,7 @@ function liveFollowup(planned) {
     }
 
     try {
-      screen("question", planned.text, "面接官と会話しています。", `${answers.length + 1}問目・深掘り`);
+      screen("question", planned.text, "面接官と会話しています。", `${answers.length + 1}問目・深掘り（Live会話中）`);
       status("面接官につないでいます…");
       const wsUrl = RELAY_URL.replace(/^http/, "ws") + "/live";
       ws = new WebSocket(wsUrl);
@@ -1140,7 +1140,17 @@ function liveFollowup(planned) {
           model: LIVE_MODEL,
           generationConfig: {
             responseModalities: ["AUDIO"],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: LIVE_VOICE } }, languageCode: "ja-JP" }
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: LIVE_VOICE } }, languageCode: "ja-JP" },
+            thinkingConfig: { thinkingLevel: "MINIMAL" }
+          },
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              disabled: false,
+              startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+              endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+              prefixPaddingMs: 20,
+              silenceDurationMs: 600
+            }
           },
           systemInstruction: { parts: [{ text: "あなたは日本の高校受験の面接官です。若い男性で、穏やかで丁寧な敬語を使います。採点、助言、解説はしません。与えられた深掘りの質問を1つだけ声で聞き、生徒の答えを聞いたら、短く受け止めて（1文）終わってください。追加の質問はしないでください。" }] },
           inputAudioTranscription: {},
