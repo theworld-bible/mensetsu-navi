@@ -950,8 +950,7 @@ function playQuestion() {
   answerResumeCount = 0;
   conversationLog.push({ role: "interviewer", text: current.text });
   interviewerClip = "interviewer2-talking.mp4";
-  const prefix = current.followup ? "深掘り" : "定番";
-  screen("question", current.text, "読み上げが終わるとマイクが始まります。", `${answers.length + 1}問目・${prefix}`);
+  screen("question", current.text, "読み上げが終わるとマイクが始まります。", `${answers.length + 1}問目`);
   speak(current.text, () => {
     $("instruction").textContent = "聞き取りが始まったら、面接官に向かって話してください。";
     startRecognition("answer");
@@ -1081,7 +1080,7 @@ function liveFollowup(planned) {
     }
 
     try {
-      screen("question", planned.text, "面接官と会話しています。", `${answers.length + 1}問目・深掘り（Live会話中）`);
+      screen("question", planned.text, "面接官と会話しています。", `${answers.length + 1}問目（Live会話中）`);
       status("面接官につないでいます…");
       const wsUrl = RELAY_URL.replace(/^http/, "ws") + "/live";
       ws = new WebSocket(wsUrl);
@@ -1272,8 +1271,7 @@ function advance(text, voiceStats = null) {
 }
 
 function proceedAfterAnswer(text) {
-  // 深掘りは入れない（2026-12-05 道元指示「いちいち深掘りとかいれんで良し」）。主質問だけを順に聞く
-  if (false && !current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
+  if (!current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
     followupCount++;
     current = { base: current.base, followup: true, text: followupFor(current.base, text) };
     askCurrent();
