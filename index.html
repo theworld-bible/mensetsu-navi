@@ -1272,7 +1272,8 @@ function advance(text, voiceStats = null) {
 }
 
 function proceedAfterAnswer(text) {
-  if (!current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
+  // 深掘りは入れない（2026-12-05 道元指示「いちいち深掘りとかいれんで良し」）。主質問だけを順に聞く
+  if (false && !current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
     followupCount++;
     current = { base: current.base, followup: true, text: followupFor(current.base, text) };
     askCurrent();
