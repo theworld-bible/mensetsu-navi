@@ -200,7 +200,13 @@ const questions = [
   ["得意な教科は何ですか。", "教科名と、どんなところに面白さを感じるかを説明しましょう。"],
   ["最近関心を持ったニュースは何ですか。", "ニュースの概要を短く述べ、自分が関心を持った理由を付け加えましょう。"],
   ["友人と意見が違ったとき、どうしますか。", "相手の意見の聞き方と、折り合いをつける方法を考えましょう。"],
-  ["中学校で学んだことを高校でどう生かしたいですか。", "学びを一つ選び、高校で生かす場面を具体的に説明しましょう。"]
+  ["中学校で学んだことを高校でどう生かしたいですか。", "学びを一つ選び、高校で生かす場面を具体的に説明しましょう。"],
+  ["中学校生活で一番の思い出は何ですか。", "思い出の場面を一つ挙げ、なぜ心に残っているかを伝えましょう。"],
+  ["入学したら、入りたい部活動はありますか。", "入りたい部活動と、その理由や目標を伝えましょう。"],
+  ["あなたの座右の銘、または好きな言葉を教えてください。", "言葉を紹介し、その言葉にまつわる自分の経験を添えましょう。"],
+  ["最近読んだ本について教えてください。", "本の内容を短く紹介し、心に残った点や感じたことを伝えましょう。"],
+  ["本校を見学したときの印象を教えてください。", "見学で目にした場面を一つ挙げ、感じたことを具体的に伝えましょう。"],
+  ["通学の方法と、かかる時間を教えてください。", "利用する交通手段と所要時間を、簡潔に伝えましょう。"]
 ];
 
 const manners = {
@@ -234,6 +240,7 @@ let view = "";
 let current = null;
 let nextBase = 0;
 let followupCount = 0;
+let questionOrder = [0, 1, 2, 3, 4, 5];
 const RELAY_URL = "https://mensetsu-relay.japan-konno.workers.dev";
 let conversationLog = [];
 let relayNext = false;
@@ -418,6 +425,18 @@ const LINE_AUDIO = {
   "高校に入学したら、何に取り組みたいですか。": "audio/q4.mp3",
   "困難を乗り越えた経験を教えてください。": "audio/q5.mp3",
   "将来について、今考えていることを教えてください。": "audio/q6.mp3",
+  "自己紹介をお願いします。": "audio/q7.mp3",
+  "あなたの短所と、改善のために意識していることを教えてください。": "audio/q8.mp3",
+  "得意な教科は何ですか。": "audio/q9.mp3",
+  "最近関心を持ったニュースは何ですか。": "audio/q10.mp3",
+  "友人と意見が違ったとき、どうしますか。": "audio/q11.mp3",
+  "中学校で学んだことを高校でどう生かしたいですか。": "audio/q12.mp3",
+  "中学校生活で一番の思い出は何ですか。": "audio/q13.mp3",
+  "入学したら、入りたい部活動はありますか。": "audio/q14.mp3",
+  "あなたの座右の銘、または好きな言葉を教えてください。": "audio/q15.mp3",
+  "最近読んだ本について教えてください。": "audio/q16.mp3",
+  "本校を見学したときの印象を教えてください。": "audio/q17.mp3",
+  "通学の方法と、かかる時間を教えてください。": "audio/q18.mp3",
   "お話に出てきた部活動について、特に印象に残った場面を一つ教えてください。": "audio/f1.mp3",
   "お話にあった学習について、どんな取り組み方をしたか、またはしてみたいかを教えてください。": "audio/f2.mp3",
   "お話に出てきた行事や活動について、自分が担当したこと、または担当してみたいことを教えてください。": "audio/f3.mp3",
@@ -887,12 +906,22 @@ function knockSound() {
   } catch (error) { /* 音が出なくても進める */ }
 }
 
+function buildQuestionOrder() {
+  const rest = questions.map((_, i) => i).slice(1);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return [0, ...rest.slice(0, 5)];
+}
+
 function showDoor() {
   answers = [];
   conversationLog = [];
   current = null;
   nextBase = 0;
   followupCount = 0;
+  questionOrder = buildQuestionOrder();
   screen("door", "面接室の前", "ドアを3回ノックしてください。ボタンを3回押すと、面接官が返事をします。");
   let count = 0;
   const draw = () => {
@@ -931,11 +960,11 @@ function inviteToSit() {
 }
 
 function nextQuestion() {
-  if (nextBase >= 6) {
+  if (nextBase >= questionOrder.length) {
     closeInterview();
     return;
   }
-  const index = nextBase++;
+  const index = questionOrder[nextBase++];
   current = { base: index, followup: false, text: questions[index][0] };
   if (relayNext) {
     relayNext = false;
@@ -1271,7 +1300,7 @@ function advance(text, voiceStats = null) {
 }
 
 function proceedAfterAnswer(text) {
-  if (!current.followup && [0, 2, 4].includes(current.base) && followupCount < 3) {
+  if (!current.followup && [1, 3, 5].includes(nextBase) && followupCount < 3) {
     followupCount++;
     current = { base: current.base, followup: true, text: followupFor(current.base, text) };
     askCurrent();
@@ -1352,7 +1381,19 @@ const keyPatterns = [
   /長所|強み|得意|粘り強|責任感|継続|協力|丁寧|計画|傾聴/,
   /入学|高校|取り組|挑戦|学び|参加|目標|入りたい|したい/,
   /困難|課題|苦手|失敗|改善|克服|工夫|乗り越|練習|相談/,
-  /将来|目標|興味|進路|仕事|学び|なりたい|したい/
+  /将来|目標|興味|進路|仕事|学び|なりたい|したい/,
+  /紹介|名前|出身|中学|趣味|特技|性格/,
+  /短所|苦手|改善|意識|直し|気をつけ|弱み|直した/,
+  /教科|科目|数学|英語|国語|理科|社会|体育|音楽|美術|得意/,
+  /ニュース|新聞|報道|社会|問題|関心|最近|出来事/,
+  /友人|友達|意見|聞く|話し合|折り合い|譲|理解/,
+  /学ん|生かし|高校|中学|経験|身につけ|活かし/,
+  /思い出|行事|大会|発表|合宿|修学旅行|文化祭|体育祭|試合/,
+  /部活動|部活|クラブ|入りたい|活動|大会|練習|続け/,
+  /言葉|座右の銘|好き|大切|心がけ|支え|モットー/,
+  /本|読ん|小説|物語|作者|読書|感じ|印象/,
+  /見学|印象|雰囲気|校舎|生徒|先生|説明会|感じ|オープンスクール/,
+  /通学|電車|バス|自転車|徒歩|分|時間|駅/
 ];
 
 function observations(text) {
