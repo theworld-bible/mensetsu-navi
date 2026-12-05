@@ -1020,9 +1020,232 @@ async function relayPhrasing(planned) {
 
 async function askCurrent() {
   const planned = current;
+  // 深掘りの自由会話は、まず Gemini 4 Live の試作セッションで会話する。失敗したら従来方式に落とす
+  if (planned.followup && liveSupported()) {
+    const done = await liveFollowup(planned);
+    if (done) return;
+  }
   const phrased = await relayPhrasing(planned);
   if (phrased) current = { ...planned, text: phrased };
   playQuestion();
+}
+
+// ===== Gemini 4 Live 試作（深掘りの自由会話だけを単一モデルで会話する） =====
+// 中継Workerの /live が鍵を保持したまま Gemini Live へ WebSocket を張り替える。
+// 構成：モデルの質問（声）→ 生徒の回答（マイク音声を直接送信）→ モデルの短い受け止め、までを1セッションで行う。
+// 失敗した場合は false を返し、呼び出し側が従来方式（文章生成＋読み上げ＋音声認識）で聞き直す。
+const LIVE_MODEL = "models/gemini-4-live";
+const LIVE_VOICE = "Puck";
+let liveRun = null;
+
+function liveSupported() {
+  return typeof WebSocket !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!(window.AudioContext || window.webkitAudioContext);
+}
+
+function liveFollowup(planned) {
+  return new Promise(resolve => {
+    let settled = false;
+    let ws = null;
+    let ctx = null;
+    let micStream = null;
+    let processor = null;
+    let setupDone = false;
+    let turnCount = 0;
+    let modelSpeaking = false;
+    let nextPlayTime = 0;
+    let questionText = "";
+    let studentText = "";
+    const samples = [];
+    let setupTimer = 0;
+    let hardTimer = 0;
+
+    const run = { abort: () => finish(false) };
+    liveRun = run;
+
+    function cleanup() {
+      clearTimeout(setupTimer);
+      clearTimeout(hardTimer);
+      if (liveRun === run) liveRun = null;
+      try { processor?.disconnect(); } catch {}
+      try { micStream?.getTracks().forEach(t => t.stop()); } catch {}
+      try { ctx?.close(); } catch {}
+      try { ws?.close(); } catch {}
+      $("portrait").classList.remove("talking");
+      $("portrait").classList.remove("listening");
+    }
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(ok);
+    }
+
+    try {
+      screen("question", planned.text, "面接官と会話しています。", `${answers.length + 1}問目・深掘り`);
+      status("面接官につないでいます…");
+      const wsUrl = RELAY_URL.replace(/^http/, "ws") + "/live";
+      ws = new WebSocket(wsUrl);
+    } catch { finish(false); return; }
+
+    setupTimer = setTimeout(() => { if (!setupDone) finish(false); }, 10000);
+    hardTimer = setTimeout(() => finish(false), 150000);
+
+    ws.onmessage = async event => {
+      let msg;
+      try {
+        const raw = typeof event.data === "string" ? event.data : await event.data.text();
+        msg = JSON.parse(raw);
+      } catch { return; }
+      if (msg.setupComplete) {
+        setupDone = true;
+        clearTimeout(setupTimer);
+        sendContext();
+        startMic();
+        return;
+      }
+      const sc = msg.serverContent;
+      if (!sc) return;
+      if (sc.inputTranscription?.text) {
+        studentText += sc.inputTranscription.text;
+        transcript(studentText);
+      }
+      if (sc.outputTranscription?.text) {
+        if (turnCount === 0) questionText += sc.outputTranscription.text;
+      }
+      const parts = sc.modelTurn?.parts || [];
+      for (const part of parts) {
+        if (part.inlineData?.data) playPcm(part.inlineData.data);
+      }
+      if (sc.interrupted) { nextPlayTime = 0; modelSpeaking = false; }
+      if (sc.turnComplete) {
+        turnCount += 1;
+        modelSpeaking = false;
+        if (turnCount === 1) {
+          $("portrait").classList.remove("talking");
+          $("portrait").classList.add("listening");
+          syncInterviewerVideo();
+          status("聞き取り中です。話してください。");
+          $("instruction").textContent = "面接官が聞いています。そのまま話してください。";
+        } else {
+          completeTurn();
+        }
+      }
+    };
+    ws.onerror = () => { if (!setupDone) finish(false); };
+    ws.onclose = () => { if (!settled && turnCount < 2) finish(false); };
+
+    function sendSetup() {
+      ws.send(JSON.stringify({
+        setup: {
+          model: LIVE_MODEL,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: LIVE_VOICE } }, languageCode: "ja-JP" }
+          },
+          systemInstruction: { parts: [{ text: "あなたは日本の高校受験の面接官です。若い男性で、穏やかで丁寧な敬語を使います。採点、助言、解説はしません。与えられた深掘りの質問を1つだけ声で聞き、生徒の答えを聞いたら、短く受け止めて（1文）終わってください。追加の質問はしないでください。" }] },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {}
+        }
+      }));
+    }
+
+    function sendContext() {
+      const recent = conversationLog.slice(-6).map(m => (m.role === "interviewer" ? "面接官" : "生徒") + "：" + m.text).join("\n");
+      const prompt = "これまでの面接の流れです。\n" + recent + "\n\n次に、この深掘りの質問を自然な言い回しで声に出して聞いてください。質問の前に、生徒の直近の回答への短い受け止めを一言添えてください。\n質問：「" + planned.text + "」";
+      ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: prompt }] }], turnComplete: true } }));
+    }
+
+    function playPcm(base64) {
+      if (!ctx) return;
+      modelSpeaking = true;
+      $("portrait").classList.add("talking");
+      syncInterviewerVideo();
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const int16 = new Int16Array(bytes.buffer, 0, Math.floor(bytes.byteLength / 2));
+      const floats = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) floats[i] = int16[i] / 32768;
+      const buffer = ctx.createBuffer(1, floats.length, 24000);
+      buffer.getChannelData(0).set(floats);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      const startAt = Math.max(ctx.currentTime + 0.02, nextPlayTime);
+      source.start(startAt);
+      nextPlayTime = startAt + buffer.duration;
+    }
+
+    async function startMic() {
+      try {
+        ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.resume) await ctx.resume();
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const source = ctx.createMediaStreamSource(micStream);
+        processor = ctx.createScriptProcessor(4096, 1, 1);
+        source.connect(processor);
+        processor.connect(ctx.destination);
+        const srcRate = ctx.sampleRate;
+        processor.onaudioprocess = event => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          const input = event.inputBuffer.getChannelData(0);
+          // 声の大きさ・元気さの採点用に、生徒が話す番だけ音量サンプルを取る
+          if (turnCount >= 1) {
+            let squares = 0;
+            for (const v of input) squares += v * v;
+            samples.push(Math.sqrt(squares / input.length));
+          }
+          if (modelSpeaking) return; // 面接官の声をマイクが拾って送り返さないため、話している間は送らない
+          const pcm = downsamplePcm16(input, srcRate);
+          if (!pcm) return;
+          ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcm.base64, mimeType: "audio/pcm;rate=16000" } } }));
+        };
+      } catch { finish(false); }
+    }
+
+    function downsamplePcm16(input, srcRate) {
+      const ratio = srcRate / 16000;
+      const length = Math.floor(input.length / ratio);
+      if (length <= 0) return null;
+      const int16 = new Int16Array(length);
+      for (let i = 0; i < length; i++) {
+        const pos = i * ratio;
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const a = input[idx] || 0;
+        const b = input[Math.min(idx + 1, input.length - 1)] || 0;
+        const v = Math.max(-1, Math.min(1, a + (b - a) * frac));
+        int16[i] = v < 0 ? v * 32768 : v * 32767;
+      }
+      const bytes = new Uint8Array(int16.buffer);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 8192) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      }
+      return { base64: btoa(binary) };
+    }
+
+    function completeTurn() {
+      const answer = studentText.trim();
+      if (!answer) { finish(false); return; }
+      const heard = samples.filter(v => v > 0.002);
+      let voiceStats = null;
+      if (heard.length >= 5) {
+        const avg = heard.reduce((a, b) => a + b, 0) / heard.length;
+        const peak = Math.max(...heard);
+        const variance = heard.reduce((a, b) => a + (b - avg) ** 2, 0) / heard.length;
+        voiceStats = { avg, peak, cv: avg > 0 ? Math.sqrt(variance) / avg : 0 };
+      }
+      const askedText = questionText.trim() || planned.text;
+      current = { ...planned, text: askedText };
+      conversationLog.push({ role: "interviewer", text: askedText });
+      status("聞き取りました。");
+      finish(true);
+      advance(answer, voiceStats);
+    }
+
+    ws.onopen = () => sendSetup();
+  });
 }
 
 function advance(text, voiceStats = null) {
@@ -1410,6 +1633,7 @@ tabs.forEach((tab, index) => {
 });
 
 window.addEventListener("pagehide", () => {
+  if (liveRun) { try { liveRun.abort(); } catch {} }
   if (meterRun) {
     stopMeter();
     meterPassed = false;
