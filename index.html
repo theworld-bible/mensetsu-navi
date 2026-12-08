@@ -448,7 +448,7 @@ const LINE_AUDIO = {
 const lineAudio = new Audio();
 lineAudio.preload = "auto";
 
-function speak(text, after, retry, fallbackText) {
+function speak(text, after, retry) {
   if (speechRun || recognitionRun || meterRun) return;
   const file = LINE_AUDIO[String(text).trim()];
   if (file) {
@@ -457,109 +457,11 @@ function speak(text, after, retry, fallbackText) {
     playLineVideo(videoFile, file, text, after, retry);
     return;
   }
-  speakChunked(text, after, retry, fallbackText);
-}
-
-// 定型でない文は、中継サーバー（Fish Audioの男性声）で音声化してから再生する。失敗したら端末の読み上げで代替する
-// 定型でない文は、文ごとに区切って中継サーバー（Fish Audioの男性声）で音声化し、順に再生する。
-// 1文ずつ取得するので最初の文が早く鳴り始め、1文が失敗してもその文だけ取り直し／省略して全体は止めない。
-// 始まった文は最後まで流し、途中で打ち切る見張りは置かない。
-// 全文の音声が取れなければ、言い換え前の定型文（事前に作った音声）に戻す。
-function speakChunked(text, after, retry, fallbackText) {
-  if (speechRun || recognitionRun || meterRun) return;
+  // 定型でない文は読み上げない（その場で生成する音声は数分かかることがあり、面接の流れに乗せられない）
   clearError();
-  const chunks = (String(text).match(/[^。！？]+[。！？]?/g) || [String(text)])
-    .map(part => part.trim())
-    .filter(Boolean);
-  const run = { timer: 0, startTimer: 0, aborted: false, urls: [] };
-  speechRun = run;
-  run.abort = () => {
-    run.aborted = true;
-    for (const url of run.urls) { try { URL.revokeObjectURL(url); } catch (error) { /* そのまま進める */ } }
-  };
-  actions();
-  status("音声を準備しています。");
-
-  const fetches = new Map();
-  const fetchChunk = index => {
-    if (!fetches.has(index)) {
-      fetches.set(index, (async () => {
-        for (let attemptNo = 0; attemptNo < 2; attemptNo++) {
-          try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 20000);
-            const response = await fetch(RELAY_URL, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ mode: "tts", text: chunks[index] }),
-              signal: controller.signal
-            });
-            clearTimeout(timeout);
-            if (!response.ok) throw new Error("tts " + response.status);
-            const blob = await response.blob();
-            const url = URL.createObjectURL(blob);
-            run.urls.push(url);
-            return url;
-          } catch (error) { /* 1回だけ取り直す */ }
-        }
-        return null;
-      })());
-    }
-    return fetches.get(index);
-  };
-
-  let index = 0;
-  let playedAny = false;
-  function finishAll() {
-    if (speechRun !== run) return;
-    speechRun = null;
-    $("portrait").classList.remove("talking");
-    if (!playedAny && fallbackText && fallbackText !== text) {
-      speak(fallbackText, after, retry);
-      return;
-    }
-    if (!playedAny) {
-      status();
-      showError("SpeechAudioError", "音声を用意できませんでした。通信状態を確認して、もう一度お試しください");
-      actions(button("読み上げを再試行", retry, true));
-      return;
-    }
-    after();
-  }
-  function playNext() {
-    if (speechRun !== run || run.aborted) return;
-    if (index >= chunks.length) { finishAll(); return; }
-    fetchChunk(index);
-    if (index + 1 < chunks.length) fetchChunk(index + 1);
-    fetchChunk(index).then(url => {
-      if (speechRun !== run || run.aborted) return;
-      if (!url) { index += 1; playNext(); return; }
-      playChunk(url, () => { index += 1; playNext(); });
-    });
-  }
-  function playChunk(url, done) {
-    let started = false;
-    const cleanup = () => {
-      clearTimeout(run.startTimer);
-      lineAudio.onplaying = lineAudio.onended = lineAudio.onerror = null;
-    };
-    lineAudio.src = url;
-    lineAudio.onplaying = () => {
-      started = true;
-      playedAny = true;
-      clearTimeout(run.startTimer);
-      status("面接官が話しています。");
-      $("portrait").classList.add("talking");
-    };
-    lineAudio.onended = () => { cleanup(); done(); };
-    lineAudio.onerror = () => { cleanup(); done(); };
-    // 見張りは「再生が始まるか」だけを見る。始まった文は最後まで流す
-    run.startTimer = setTimeout(() => {
-      if (speechRun === run && !started && lineAudio.currentTime === 0) { cleanup(); done(); }
-    }, 5000);
-    lineAudio.play().catch(() => { /* 開始見張り側で拾う */ });
-  }
-  playNext();
+  status();
+  showError("SpeechAudioError", "この質問の音声を用意できませんでした");
+  actions(button("もう一度聞く", retry, true));
 }
 
 function playLine(file, text, after, retry) {
@@ -940,7 +842,7 @@ function playQuestion() {
   speak(current.text, () => {
     $("instruction").textContent = "聞き取りが始まったら、面接官に向かって話してください。";
     startRecognition("answer");
-  }, playQuestion, current.fallbackText);
+  }, playQuestion);
 }
 
 const topicPatterns = [
@@ -975,34 +877,6 @@ function followupFor(base, text) {
     : "今のお話から得た気づきを、今後どのように生かしたいですか。";
 }
 
-async function relayPhrasing(planned) {
-  if (!RELAY_URL) return null;
-  try {
-    status("面接官が考えています…");
-  } catch {}
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    const response = await fetch(RELAY_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        history: conversationLog,
-        mode: planned.followup ? "followup" : "next",
-        nextQuestion: planned.followup ? "" : planned.text
-      }),
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    if (!response.ok) return null;
-    const data = await response.json();
-    const text = (data.text || "").trim();
-    return text || null;
-  } catch {
-    return null;
-  }
-}
-
 async function askCurrent() {
   const planned = current;
   // 深掘りの自由会話は、まず Gemini 4 Live の試作セッションで会話する。失敗したら従来方式に落とす
@@ -1010,8 +884,6 @@ async function askCurrent() {
     const done = await liveFollowup(planned);
     if (done) return;
   }
-  const phrased = await relayPhrasing(planned);
-  if (phrased) current = { ...planned, text: phrased, fallbackText: planned.text };
   playQuestion();
 }
 
