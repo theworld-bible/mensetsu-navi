@@ -479,7 +479,7 @@ async function speakRelayTTS(text, after, retry) {
   let url = "";
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
     const response = await fetch(RELAY_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -625,8 +625,12 @@ function speakTTS(text, after, retry, isAutoRetry = false) {
   function begin() {
   if (began) return;
   began = true;
-  // 端末にある日本語の声から、男性の声（Otoya）を優先し、その中で品質の高いものを選ぶ
-  const voices = synth.getVoices().filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang));
+  // 端末内蔵の日本語の声から、男性の声（Otoya）を優先して選ぶ。
+  // 内蔵でない声（ダウンロード未完了の拡張声など）は、発話の開始・終了イベントだけ進んで
+  // 実際には音が出ないことがあるため使わない。内蔵の声が無ければ声を指定しない（標準の声を使う）
+  const voices = synth.getVoices()
+    .filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang))
+    .filter(voice => voice.localService);
   const voiceScore = voice => {
     const id = `${voice.name} ${voice.voiceURI}`.toLowerCase();
     let score = 0;
@@ -634,7 +638,6 @@ function speakTTS(text, after, retry, isAutoRetry = false) {
     if (id.includes("premium")) score += 40;
     if (id.includes("enhanced")) score += 30;
     if (id.includes("kyoko")) score += 10;
-    if (voice.localService) score += 5;
     return score;
   };
   const voice = voices.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
@@ -643,7 +646,7 @@ function speakTTS(text, after, retry, isAutoRetry = false) {
   speechRun = run;
   // iOSでは発話の途中で黙って止まる（pausedのまま）ことがあるため、止まっていたら定期的に起こす
   run.resumeTimer = setInterval(() => {
-    try { if (synth.paused) synth.resume(); } catch (error) { /* そのまま進める */ }
+    try { if (synth.speaking && synth.paused) synth.resume(); } catch (error) { /* そのまま進める */ }
   }, 4000);
   actions();
   status("面接官が話しています。");
