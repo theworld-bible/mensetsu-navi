@@ -598,7 +598,7 @@ function playLineVideo(videoFile, audioFile, text, after, retry) {
   });
 }
 
-function speakTTS(text, after, retry) {
+function speakTTS(text, after, retry, isAutoRetry = false) {
   if (speechRun || recognitionRun || meterRun) return;
   clearError();
 
@@ -613,6 +613,10 @@ function speakTTS(text, after, retry) {
     .map(part => part.trim())
     .filter(Boolean);
 
+  let began = false;
+  function begin() {
+  if (began) return;
+  began = true;
   // 端末にある日本語の声から、男性の声（Otoya）を優先し、その中で品質の高いものを選ぶ
   const voices = synth.getVoices().filter(voice => /^ja(?:[-_]|$)/i.test(voice.lang));
   const voiceScore = voice => {
@@ -627,8 +631,12 @@ function speakTTS(text, after, retry) {
   };
   const voice = voices.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
 
-  const run = { utterance: null, timer: 0, pause: 0, startTimer: 0 };
+  const run = { utterance: null, timer: 0, pause: 0, startTimer: 0, resumeTimer: 0, autoRetried: !!isAutoRetry };
   speechRun = run;
+  // iOSでは発話の途中で黙って止まる（pausedのまま）ことがあるため、止まっていたら定期的に起こす
+  run.resumeTimer = setInterval(() => {
+    try { if (synth.paused) synth.resume(); } catch (error) { /* そのまま進める */ }
+  }, 4000);
   actions();
   status("面接官が話しています。");
 
@@ -637,9 +645,19 @@ function speakTTS(text, after, retry) {
     clearTimeout(run.timer);
     clearTimeout(run.pause);
     clearTimeout(run.startTimer);
+    clearInterval(run.resumeTimer);
     speechRun = null;
     $("portrait").classList.remove("talking");
     if (errorName) {
+      if (errorName === "SpeechSynthesisTimeout" && !run.autoRetried) {
+        try {
+          synth.cancel();
+          if (synth.resume) synth.resume();
+        } catch (error) { /* そのまま進める */ }
+        status("面接官が話しています。");
+        setTimeout(() => speakTTS(text, after, retry, true), 200);
+        return;
+      }
       synth.cancel();
       status();
       showError(errorName, "音量と音声出力先を確認して、もう一度お試しください");
@@ -706,6 +724,29 @@ function speakTTS(text, after, retry) {
   } catch (error) { /* そのまま進める */ }
   run.timer = setTimeout(() => finish("SpeechSynthesisTimeout"), 25000);
   setTimeout(next, 60);
+  }
+
+  // iOSでは声データの読み込み前に発話を始めると無音のまま固まることがある。
+  // 声がまだ無い時だけ、読み込み完了（最大0.9秒）を待ってから始める
+  if (synth.getVoices().length === 0 && "onvoiceschanged" in synth) {
+    let voiceWaitDone = false;
+    const voiceWaitTimer = setTimeout(() => {
+      if (voiceWaitDone) return;
+      voiceWaitDone = true;
+      begin();
+    }, 900);
+    const onVoicesChanged = () => {
+      if (voiceWaitDone) return;
+      voiceWaitDone = true;
+      clearTimeout(voiceWaitTimer);
+      if (synth.removeEventListener) synth.removeEventListener("voiceschanged", onVoicesChanged);
+      begin();
+    };
+    if (synth.addEventListener) synth.addEventListener("voiceschanged", onVoicesChanged);
+    else begin();
+  } else {
+    begin();
+  }
 }
 
 function startRecognition(kind, isRetry = false) {
