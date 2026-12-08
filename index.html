@@ -229,6 +229,14 @@ const manners = {
 const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
 const AudioContext = window.AudioContext || window.webkitAudioContext;
 const synth = window.speechSynthesis;
+// 声のリストは読み込みに時間がかかる端末があるため、ページ表示直後から先に読み込んでおく
+// （深掘りなど動的な文の読み上げで、発話開始が遅れるのを防ぐ）
+if (synth) {
+  try {
+    synth.getVoices();
+    if (synth.addEventListener) synth.addEventListener("voiceschanged", () => { try { synth.getVoices(); } catch (error) { /* そのまま進める */ } });
+  } catch (error) { /* そのまま進める */ }
+}
 const storageKey = "koukou-mensetsu-navi-v1";
 let records = [];
 let storageMessage = "";
@@ -471,7 +479,7 @@ async function speakRelayTTS(text, after, retry) {
   let url = "";
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const timeout = setTimeout(() => controller.abort(), 8000);
     const response = await fetch(RELAY_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1156,7 +1164,7 @@ function liveFollowup(planned) {
       ws = new WebSocket(wsUrl);
     } catch { finish(false); return; }
 
-    setupTimer = setTimeout(() => { if (!setupDone) finish(false); }, 10000);
+    setupTimer = setTimeout(() => { if (!setupDone) finish(false); }, 6000);
     hardTimer = setTimeout(() => finish(false), 150000);
 
     ws.onmessage = async event => {
