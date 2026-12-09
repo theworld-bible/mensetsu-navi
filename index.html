@@ -239,6 +239,7 @@ let view = "";
 let current = null;
 let nextBase = 0;
 let followupCount = 0;
+let usedFollowups = new Set();
 let questionOrder = [0, 1, 2, 3, 4, 5];
 const RELAY_URL = "https://mensetsu-relay.japan-konno.workers.dev";
 let conversationLog = [];
@@ -766,12 +767,13 @@ function knockSound() {
 }
 
 function buildQuestionOrder() {
-  const rest = questions.map((_, i) => i).slice(1);
+  // 最初は自己紹介、次に志望理由が自然な流れ（自己紹介が最後に来るのは不自然なため固定する）
+  const rest = questions.map((_, i) => i).filter(i => i !== 0 && i !== 6);
   for (let i = rest.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
-  return [0, ...rest.slice(0, 5)];
+  return [6, 0, ...rest.slice(0, 4)];
 }
 
 function showDoor() {
@@ -781,6 +783,7 @@ function showDoor() {
   current = null;
   nextBase = 0;
   followupCount = 0;
+  usedFollowups = new Set();
   questionOrder = buildQuestionOrder();
   screen("door", "面接室の前", "ドアを3回ノックしてください。ボタンを3回押すと、面接官が返事をします。");
   let count = 0;
@@ -859,26 +862,35 @@ const topicPatterns = [
 function followupFor(base, text) {
   const topic = topicPatterns.find(([, pattern]) => pattern.test(text))?.[0];
 
+  let primary;
   if (topic === "部活動") {
-    return "お話に出てきた部活動について、特に印象に残った場面を一つ教えてください。";
-  }
-  if (topic === "学習") {
-    return "お話にあった学習について、どんな取り組み方をしたか、またはしてみたいかを教えてください。";
-  }
-  if (topic === "学校行事") {
-    return "お話に出てきた行事や活動について、自分が担当したこと、または担当してみたいことを教えてください。";
-  }
-  if (topic === "周囲との協力") {
-    return "周りの人と関わるときに、あなた自身が大切にしていることを教えてください。";
-  }
-  if (!observations(text).concrete) {
-    return base === 0
+    primary = "お話に出てきた部活動について、特に印象に残った場面を一つ教えてください。";
+  } else if (topic === "学習") {
+    primary = "お話にあった学習について、どんな取り組み方をしたか、またはしてみたいかを教えてください。";
+  } else if (topic === "学校行事") {
+    primary = "お話に出てきた行事や活動について、自分が担当したこと、または担当してみたいことを教えてください。";
+  } else if (topic === "周囲との協力") {
+    primary = "周りの人と関わるときに、あなた自身が大切にしていることを教えてください。";
+  } else if (!observations(text).concrete) {
+    primary = base === 0
       ? "今の志望理由につながったきっかけを、一つ教えてください。"
       : "今のお話について、具体的な場面を一つ教えてください。";
+  } else {
+    primary = base === 0
+      ? "今の志望理由を踏まえて、入学後にまず何をしたいですか。"
+      : "今のお話から得た気づきを、今後どのように生かしたいですか。";
   }
-  return base === 0
-    ? "今の志望理由を踏まえて、入学後にまず何をしたいですか。"
-    : "今のお話から得た気づきを、今後どのように生かしたいですか。";
+
+  // 同じ深掘りを同じ面接で2回出さない（話題が重なったら未使用の汎用深掘りに替える）
+  const fallbacks = [
+    "今のお話について、具体的な場面を一つ教えてください。",
+    "今のお話から得た気づきを、今後どのように生かしたいですか。",
+    "今のお話の中で、一番心に残っていることを教えてください。",
+    "その経験を通して、自分の中で変わったことはありますか。"
+  ];
+  const chosen = [primary, ...fallbacks].find(candidate => !usedFollowups.has(candidate)) || primary;
+  usedFollowups.add(chosen);
+  return chosen;
 }
 
 async function askCurrent() {
