@@ -886,7 +886,11 @@ function followupFor(base, text) {
     "今のお話について、具体的な場面を一つ教えてください。",
     "今のお話から得た気づきを、今後どのように生かしたいですか。",
     "今のお話の中で、一番心に残っていることを教えてください。",
-    "その経験を通して、自分の中で変わったことはありますか。"
+    "その経験を通して、自分の中で変わったことはありますか。",
+    "その中で一番大変だったことは何ですか。",
+    "それを始めたきっかけを教えてください。",
+    "その経験で、周りの人から言われたことはありますか。",
+    "今後、同じような場面があったらどうしたいですか。"
   ];
   const chosen = [primary, ...fallbacks].find(candidate => !usedFollowups.has(candidate)) || primary;
   usedFollowups.add(chosen);
@@ -1438,7 +1442,7 @@ function startLiveInterview() {
     function advanceBeat() {
       const justBeat = beat;
       const justAnswer = studentText.trim();
-      if (justBeat && !justBeat.followup && [1, 3, 5].includes(askedCount) && followupCount < 3) {
+      if (justBeat && !justBeat.followup && followupCount < 6) {
         followupCount += 1;
         beginBeat({ base: justBeat.base, followup: true, text: followupFor(justBeat.base, justAnswer) });
         return;
@@ -1533,7 +1537,7 @@ function advance(text, voiceStats = null) {
 }
 
 function proceedAfterAnswer(text) {
-  if (!current.followup && [1, 3, 5].includes(nextBase) && followupCount < 3) {
+  if (!current.followup && followupCount < 6) {
     followupCount++;
     current = { base: current.base, followup: true, text: followupFor(current.base, text) };
     askCurrent();
