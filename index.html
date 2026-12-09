@@ -1214,6 +1214,7 @@ function startLiveInterview() {
     let nextPlayTime = 0;
     let qPos = 0;              // 次の主質問の位置（questionOrder内）
     let askedCount = 0;        // 確定した主質問の数
+    let paceTimer = 0;
     let setupTimer = 0;
     let beatTimer = 0;
     let closingTimer = 0;
@@ -1226,7 +1227,7 @@ function startLiveInterview() {
       if (ended) return;
       ended = true;
       answerToken += 1;
-      clearTimeout(setupTimer); clearTimeout(beatTimer); clearTimeout(closingTimer); clearTimeout(globalTimer);
+      clearTimeout(setupTimer); clearTimeout(beatTimer); clearTimeout(closingTimer); clearTimeout(globalTimer); clearTimeout(paceTimer);
       if (liveRun === run) liveRun = null;
       try { ws?.close(); } catch {}
       $("portrait").classList.remove("talking");
@@ -1314,6 +1315,7 @@ function startLiveInterview() {
       if (reconnects >= 1) { degradeToFixed(); return; }
       reconnects += 1;
       answerToken += 1;
+      clearTimeout(paceTimer);
       status("つなぎ直しています…");
       try { ws?.close(); } catch {}
       setTimeout(() => { if (!ended && phase !== "done") openSocket(true); }, 800);
@@ -1334,6 +1336,12 @@ function startLiveInterview() {
       try {
         ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: true } }));
       } catch { handleDrop(); }
+    }
+
+    // セリフとセリフの間に呼吸を置く（ターンが終わった瞬間に次を送ると、間なしで続いて聞こえるため）
+    function later(fn, ms) {
+      clearTimeout(paceTimer);
+      paceTimer = setTimeout(() => { if (!ended && phase !== "done") fn(); }, ms);
     }
 
     function currentInstruction() {
@@ -1381,23 +1389,23 @@ function startLiveInterview() {
         if (modelTurns === 1) {
           hearStudent(text => {
             if (text) conversationLog.push({ role: "student", text });
-            sendTurn(text || "【指示】生徒は入室の挨拶をしました。");
+            // 挨拶への応答は自由にさせず、着席の案内だけを言わせる（自由応答だと面接官が先に
+            // 着席を案内してしまい、次の指示と重なって同じ文を2回言うため）
+            later(() => sendTurn("【指示】生徒が入室の挨拶をしました" + (text ? "（『" + text + "』）" : "") + "。『どうぞお掛けください』とだけ声で言ってください。"), 700);
           });
         } else if (modelTurns === 2) {
-          instruct(LIVE_INTRO_STEPS[1]);
+          // 生徒が座る時間を置いてから、自己紹介に入る
+          later(() => instruct(LIVE_INTRO_STEPS[2]), 1600);
         } else if (modelTurns === 3) {
-          instruct(LIVE_INTRO_STEPS[2]);
+          // 自己紹介のあとも一拍置いてから、雑談を振る
+          later(() => { introSmallTalk = true; instruct(LIVE_INTRO_STEPS[3]); }, 1200);
         } else if (modelTurns === 4) {
-          // 着席の案内が済んでから、初めて雑談を振る
-          introSmallTalk = true;
-          instruct(LIVE_INTRO_STEPS[3]);
-        } else if (modelTurns === 5) {
           hearStudent(text => {
             if (text) conversationLog.push({ role: "student", text });
             sendTurn(text || "【指示】生徒は雑談に答えました。");
           });
-        } else if (modelTurns === 6) {
-          beginNextQuestion();
+        } else if (modelTurns >= 5) {
+          later(() => beginNextQuestion(), 1000);
         }
         return;
       }
@@ -1418,14 +1426,13 @@ function startLiveInterview() {
         return;
       }
       if (phase === "closing") {
-        if (modelTurns >= 3) { endInterview(); return; }
+        if (modelTurns >= 2) { endInterview(); return; }
         if (modelTurns === 1) {
           hearStudent(text => {
             if (text) conversationLog.push({ role: "student", text });
-            sendTurn(text || "【指示】生徒は退出の挨拶をしました。");
+            // 入室と同じく、挨拶への自由応答はさせず、締めの文だけを言わせる（重複防止）
+            later(() => sendTurn("【指示】生徒が退出の挨拶をしました" + (text ? "（『" + text + "』）" : "") + "。『お疲れさまでした。お気をつけて』とだけ声で言ってください。"), 700);
           });
-        } else if (modelTurns === 2) {
-          instruct(LIVE_CLOSING_STEPS[1]);
         }
       }
     }
