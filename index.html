@@ -775,6 +775,7 @@ function buildQuestionOrder() {
 }
 
 function showDoor() {
+  ensureAudioCtx();
   answers = [];
   conversationLog = [];
   current = null;
@@ -881,7 +882,8 @@ async function askCurrent() {
   const planned = current;
   // 深掘りの自由会話は、まず Gemini 4 Live の試作セッションで会話する。失敗したら従来方式に落とす
   if (planned.followup && liveSupported()) {
-    const done = await liveFollowup(planned);
+    let done = await liveFollowup(planned);
+    if (!done) done = await liveFollowup(planned);
     if (done) return;
   }
   playQuestion();
@@ -894,6 +896,15 @@ async function askCurrent() {
 const LIVE_MODEL = "models/gemini-4-live";
 const LIVE_VOICE = "Puck";
 let liveRun = null;
+
+let sharedAudioCtx = null;
+function ensureAudioCtx() {
+  try {
+    if (!sharedAudioCtx) sharedAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (sharedAudioCtx.resume) sharedAudioCtx.resume();
+  } catch (error) { /* そのまま進める */ }
+  return sharedAudioCtx;
+}
 
 function liveSupported() {
   return typeof WebSocket !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!(window.AudioContext || window.webkitAudioContext);
@@ -925,7 +936,7 @@ function liveFollowup(planned) {
       if (liveRun === run) liveRun = null;
       try { processor?.disconnect(); } catch {}
       try { micStream?.getTracks().forEach(t => t.stop()); } catch {}
-      try { ctx?.close(); } catch {}
+      // 共有の AudioContext は閉じない（次の深掘りでも使う）
       try { ws?.close(); } catch {}
       $("portrait").classList.remove("talking");
       $("portrait").classList.remove("listening");
@@ -944,7 +955,7 @@ function liveFollowup(planned) {
       ws = new WebSocket(wsUrl);
     } catch { finish(false); return; }
 
-    setupTimer = setTimeout(() => { if (!setupDone) finish(false); }, 6000);
+    setupTimer = setTimeout(() => { if (!setupDone) finish(false); }, 12000);
     hardTimer = setTimeout(() => finish(false), 150000);
 
     ws.onmessage = async event => {
@@ -1045,13 +1056,16 @@ function liveFollowup(planned) {
 
     async function startMic() {
       try {
-        ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-        if (ctx.resume) await ctx.resume();
+        ctx = ensureAudioCtx();
+        if (ctx && ctx.resume) await ctx.resume();
         micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const source = ctx.createMediaStreamSource(micStream);
         processor = ctx.createScriptProcessor(4096, 1, 1);
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
         source.connect(processor);
-        processor.connect(ctx.destination);
+        processor.connect(silentGain);
+        silentGain.connect(ctx.destination);
         const srcRate = ctx.sampleRate;
         processor.onaudioprocess = event => {
           if (!ws || ws.readyState !== WebSocket.OPEN) return;
