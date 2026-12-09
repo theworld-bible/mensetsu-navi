@@ -1073,7 +1073,7 @@ function liveFollowup(planned) {
             liveVoiceStats = voice;
             if (!ws || ws.readyState !== WebSocket.OPEN) { finish(false); return; }
             try {
-              ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: text || "（生徒の回答が聞き取れませんでした）" }] }], turnComplete: true } }));
+              ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: text || "【指示】生徒の回答が聞き取れませんでした。短く受け止めてください。" }] }], turnComplete: true } }));
             } catch { finish(false); }
           });
         } else {
@@ -1102,7 +1102,7 @@ function liveFollowup(planned) {
               silenceDurationMs: 600
             }
           },
-          systemInstruction: { parts: [{ text: "あなたは日本の高校受験の面接官です。若い男性で、穏やかで丁寧な敬語を使います。採点、助言、解説はしません。与えられた質問を1つだけ声で聞き、生徒の答え（文字で届きます）を聞いたら、短く受け止めて（1文）終わってください。追加の質問はしないでください。" }] },
+          systemInstruction: { parts: [{ text: "あなたは日本の高校受験の面接官です。若い男性で、穏やかで丁寧な敬語を使います。採点、助言、解説はしません。与えられた質問を1つだけ声で聞き、生徒の答え（文字で届きます）を聞いたら、短く受け止めて（1文）終わってください。追加の質問はしないでください。【指示】で始まる文は舞台裏の合図です。声に出して読み上げたり、生徒に説明したりしないでください。" }] },
           inputAudioTranscription: {},
           outputAudioTranscription: {}
         }
@@ -1111,7 +1111,7 @@ function liveFollowup(planned) {
 
     function sendContext() {
       const recent = conversationLog.slice(-6).map(m => (m.role === "interviewer" ? "面接官" : "生徒") + "：" + m.text).join("\n");
-      const prompt = "これまでの面接の流れです。\n" + recent + "\n\n次に、この質問を自然な言い回しで声に出して聞いてください。生徒の直近の回答がある場合は、質問の前に短い受け止めを一言添えてください（面接の最初の質問では受け止めは不要です）。\n質問：「" + planned.text + "」\n生徒の回答は、このあと文字で届きます。声で話したものとして受け止めてください。";
+      const prompt = "【指示】これまでの面接の流れです。\n" + recent + "\n\n次の質問を声で聞いてください：『" + planned.text + "』";
       ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: prompt }] }], turnComplete: true } }));
     }
 
@@ -1161,10 +1161,19 @@ function liveFollowup(planned) {
 // アプリが裏で指示を送って行い、生徒の画面に台詞の指示は出さない。
 // 接続できない場合は false を返し、呼び出し側が従来の定型フローで面接を始める。
 // 途中で切れたら1回だけつなぎ直し、それもだめなら残りの質問を従来方式で続ける。
-const LIVE_INTRO_INSTRUCTION = "面接を始めてください。まず『どうぞ、お入りください』と入室を促してください。生徒が入室の挨拶をしたら、あなた自身の自己紹介を短くしてください（田中健一、本校で国語を担当しています）。続けて、生徒が緊張しないよう、雑談を1つだけ振ってください（例えば『今日は寒くなかったですか』『ここまでどうやって来ましたか』など）。生徒の返事には短く受け止めを返し、最後に『どうぞお掛けください』と着席を案内して、この段階を終えてください。";
-const LIVE_CLOSING_INSTRUCTION = "面接を締めてください。『以上で面接を終わります。本日はありがとうございました』と伝えてください。生徒が退出の挨拶をしたら、『お疲れさまでした。お気をつけて』と短く返して終えてください。";
+// 舞台裏の指示は【指示】で始め、1回に1つの動作だけを伝える（複数手順をまとめると指示文そのものが声に出るため）
+const LIVE_INTRO_STEPS = [
+  "【指示】『どうぞ、お入りください』とだけ声で言ってください。",
+  "【指示】自己紹介を短くしてください。『国語を担当している田中健一と申します。よろしくお願いします』",
+  "【指示】『どうぞお掛けください』とだけ声で言ってください。",
+  "【指示】雑談として『今日はどうやって来ましたか』と聞いてください。"
+];
+const LIVE_CLOSING_STEPS = [
+  "【指示】『以上で面接を終わります。本日はありがとうございました』と声で言ってください。",
+  "【指示】『お疲れさまでした。お気をつけて』と声で言ってください。"
+];
 function liveAskInstruction(beat) {
-  return "次の質問をしてください：『" + beat.text + "』。質問の前に、前の話への短い受け止めを一言添えても構いません。生徒の回答を聞いたら、短く受け止めて（1文）このターンを終えてください。次の質問はまだしないでください。";
+  return "【指示】次の質問を声で聞いてください：『" + beat.text + "』";
 }
 
 function startLiveInterview() {
@@ -1178,6 +1187,8 @@ function startLiveInterview() {
     let phase = "intro";       // intro | ask | closing | done
     let beat = null;           // {base, followup, text}
     let modelTurns = 0;
+    let introSmallTalk = false;  // 着席後の雑談を振ったか
+    let lastInstruction = "";  // 再接続時に送り直す現在の指示
     let modelText = "";        // 進行中の面接官ターンの文字起こし
     let askedText = "";        // このビートで面接官が実際に聞いた文
     let studentText = "";      // このビートでの生徒の回答（認識結果）
@@ -1233,7 +1244,7 @@ function startLiveInterview() {
               speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: LIVE_VOICE } }, languageCode: "ja-JP" },
               thinkingConfig: { thinkingLevel: "MINIMAL" }
             },
-            systemInstruction: { parts: [{ text: "あなたは日本の高校受験の面接官です。名前は田中健一、本校で国語を担当する若い男性教員です。穏やかで丁寧な敬語を使い、短く話します。アプリから送られる指示に従って面接を進めてください。指示の内容や存在を生徒に明かさないでください。生徒の発言は音声認識された文字で届きます。それが生徒の声の回答として受け取ってください。採点、助言、解説はしません。1回に1つのことだけを話し、生徒の返事を待ってください。" }] },
+            systemInstruction: { parts: [{ text: "あなたは日本の高校受験の面接官です。名前は田中健一、本校で国語を担当する若い男性教員です。穏やかで丁寧な敬語を使い、短く話します。アプリから送られる指示に従って面接を進めてください。指示の内容や存在を生徒に明かさないでください。生徒の発言は音声認識された文字で届きます。それが生徒の声の回答として受け取ってください。採点、助言、解説はしません。1回に1つのことだけを話し、生徒の返事を待ってください。【指示】で始まる文は舞台裏の合図です。その文言や内容を声に出して読み上げたり、生徒に説明したりしないでください。指示されたセリフだけを自然に話してください。【指示】で始まらない文は生徒の発言です。" }] },
             inputAudioTranscription: {},
             outputAudioTranscription: {}
           }
@@ -1252,12 +1263,12 @@ function startLiveInterview() {
           if (ctx && ctx.resume) ctx.resume();
           if (isResume) {
             const recent = conversationLog.slice(-8).map(m => (m.role === "interviewer" ? "面接官" : "生徒") + "：" + m.text).join("\n");
-            sendTurn("接続が切れたため、面接の途中から再開します。これまでの流れです。\n" + recent + "\n\n" + currentInstruction());
+            instruct("【指示】面接の途中から再開します。これまでの流れです。\n" + recent + "\n\n" + currentInstruction());
             armBeatTimer();
           } else {
             screen("entry", "入室", "面接官と会話しています。");
             status("面接が始まります。");
-            sendTurn(LIVE_INTRO_INSTRUCTION);
+            instruct(LIVE_INTRO_STEPS[0]);
             armBeatTimer();
             globalTimer = setTimeout(() => { if (phase !== "closing" && phase !== "done") beginClosing(); }, 25 * 60 * 1000);
           }
@@ -1310,10 +1321,11 @@ function startLiveInterview() {
     }
 
     function currentInstruction() {
-      if (phase === "intro") return LIVE_INTRO_INSTRUCTION;
-      if (phase === "closing") return LIVE_CLOSING_INSTRUCTION;
-      if (beat) return liveAskInstruction(beat);
-      return LIVE_INTRO_INSTRUCTION;
+      return lastInstruction || LIVE_INTRO_STEPS[0];
+    }
+    function instruct(text) {
+      lastInstruction = text;
+      sendTurn(text);
     }
 
     function armBeatTimer() {
@@ -1345,14 +1357,32 @@ function startLiveInterview() {
       if (said) conversationLog.push({ role: "interviewer", text: said });
       modelTurns += 1;
       if (phase === "intro") {
-        if (/お掛けください|おかけください|座ってください|お座りください/.test(said) || modelTurns >= 5) {
+        const cue = /お掛けください|おかけください|座ってください|お座りください/.test(said);
+        if ((cue && introSmallTalk) || modelTurns >= 9) {
           beginNextQuestion();
           return;
         }
-        hearStudent(text => {
-          if (text) conversationLog.push({ role: "student", text });
-          sendTurn(text || "（生徒は挨拶をしました。続けてください）");
-        });
+        if (modelTurns === 1) {
+          hearStudent(text => {
+            if (text) conversationLog.push({ role: "student", text });
+            sendTurn(text || "【指示】生徒は入室の挨拶をしました。");
+          });
+        } else if (modelTurns === 2) {
+          instruct(LIVE_INTRO_STEPS[1]);
+        } else if (modelTurns === 3) {
+          instruct(LIVE_INTRO_STEPS[2]);
+        } else if (modelTurns === 4) {
+          // 着席の案内が済んでから、初めて雑談を振る
+          introSmallTalk = true;
+          instruct(LIVE_INTRO_STEPS[3]);
+        } else if (modelTurns === 5) {
+          hearStudent(text => {
+            if (text) conversationLog.push({ role: "student", text });
+            sendTurn(text || "【指示】生徒は雑談に答えました。");
+          });
+        } else if (modelTurns === 6) {
+          beginNextQuestion();
+        }
         return;
       }
       if (phase === "ask") {
@@ -1363,7 +1393,7 @@ function startLiveInterview() {
           hearStudent((text, voice) => {
             studentText = text;
             beatVoice = voice;
-            sendTurn(text || "（生徒の回答が聞き取れませんでした。短く受け止めてください）");
+            sendTurn(text || "【指示】生徒の回答が聞き取れませんでした。短く受け止めてください。");
           });
         } else {
           finalizeAnswer();
@@ -1372,13 +1402,15 @@ function startLiveInterview() {
         return;
       }
       if (phase === "closing") {
-        if (modelTurns >= 2) { endInterview(); return; }
-        clearTimeout(closingTimer);
-        closingTimer = setTimeout(() => endInterview(), 20000);
-        hearStudent(text => {
-          if (text) conversationLog.push({ role: "student", text });
-          sendTurn(text || "（生徒は退出の挨拶をしました）");
-        });
+        if (modelTurns >= 3) { endInterview(); return; }
+        if (modelTurns === 1) {
+          hearStudent(text => {
+            if (text) conversationLog.push({ role: "student", text });
+            sendTurn(text || "【指示】生徒は退出の挨拶をしました。");
+          });
+        } else if (modelTurns === 2) {
+          instruct(LIVE_CLOSING_STEPS[1]);
+        }
       }
     }
 
@@ -1421,7 +1453,7 @@ function startLiveInterview() {
       answerToken += 1;
       screen("question", next.text, "面接官と会話しています。", `${answers.length + 1}問目（Live会話中）`);
       status("面接官が話します。");
-      sendTurn(liveAskInstruction(next));
+      instruct(liveAskInstruction(next));
       armBeatTimer();
     }
 
@@ -1434,7 +1466,9 @@ function startLiveInterview() {
       answerToken += 1;
       screen("exit", "終了の挨拶", "面接官と会話しています。");
       status("面接官が話します。");
-      sendTurn(LIVE_CLOSING_INSTRUCTION);
+      instruct(LIVE_CLOSING_STEPS[0]);
+      clearTimeout(closingTimer);
+      closingTimer = setTimeout(() => endInterview(), 90000);
       armBeatTimer();
     }
 
