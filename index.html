@@ -912,7 +912,7 @@ async function askCurrent() {
 // 中継Workerの /live が鍵を保持したまま Gemini Live へ WebSocket を張り替える。
 // 構成：モデルの質問（声）→ 生徒の回答（マイク音声を直接送信）→ モデルの短い受け止め、までを1セッションで行う。
 // 失敗した場合は false を返し、呼び出し側が従来方式（文章生成＋読み上げ＋音声認識）で聞き直す。
-const LIVE_MODEL = "models/gemini-4-live";
+const LIVE_MODEL = "models/gemini-live-1";
 const LIVE_VOICE = "Puck";
 let liveRun = null;
 
